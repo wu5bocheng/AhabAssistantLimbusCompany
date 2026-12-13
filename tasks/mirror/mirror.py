@@ -24,6 +24,7 @@ from tasks.battle.battle import DefenseForSoloState
 from tasks.event import event_handling
 from tasks.mirror.get_floor import get_floor
 from tasks.mirror.in_shop import Shop
+from tasks.mirror.map_screen import is_mirror_map
 from tasks.mirror.reward_card import get_reward_card
 from tasks.mirror.search_road import (
     MirrorMap,
@@ -161,7 +162,7 @@ class Mirror:
                 return True
             if auto.find_element("mirror/shop/shop_coins_assets.png"):  # 防止卡死在商店
                 break
-            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+            if is_mirror_map():
                 break
             # 中途接续可能回到事件或奖励卡页，交给主循环处理。
             if auto.find_element("event/skip_assets.png") or auto.find_element(
@@ -331,7 +332,7 @@ class Mirror:
                 continue
 
             # 在镜牢中寻路
-            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+            if is_mirror_map():
                 theme_pack_active = False
                 auto.mouse_to_blank()
                 while auto.take_screenshot() is None:
@@ -358,7 +359,7 @@ class Mirror:
 
                 while auto.take_screenshot() is None:
                     continue
-                if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+                if is_mirror_map():
                     _, elapsed = self._time_call(self.search_road)
                     self.find_road_total_time += elapsed
                 continue
@@ -1284,7 +1285,7 @@ class Mirror:
             # 如果在战斗中或回到镜牢路线图中，则跳出循环
             if battle.has_turn_template():
                 break
-            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+            if is_mirror_map():
                 break
 
             if event_chance == 0:

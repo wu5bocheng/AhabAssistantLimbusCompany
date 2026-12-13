@@ -5,6 +5,7 @@ from module.config import cfg, theme_list
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 from tasks.base.back_init_menu import back_init_menu
+from tasks.mirror.map_screen import is_mirror_map
 from utils.path_manager import path_manager
 
 
@@ -27,7 +28,7 @@ def _drag_select_pack(pack, *, timeout: float = 6.0, interval: float = 0.5) -> b
                 not packs
                 and not auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
                 and (
-                    auto.find_element("mirror/road_in_mir/legend_assets.png")
+                    is_mirror_map()
                     or auto.find_element("mirror/road_in_mir/event_effect_button.png", threshold=0.75)
                     or auto.find_element("mirror/road_in_mir/select_encounter_reward_card_assets.png")
                 )
@@ -89,7 +90,7 @@ def select_theme_pack(hard_mode=False, floor=None, team_num=None, use_custom_the
     # 游戏更新后新增的主题包尚未收录时的兜底权重，取自「未知 / unknown」配置项
     unknown_weight = int(theme_pack_list_zh.get("未知", theme_pack_list_en.get("unknown", -5)))
     refresh_times = 3
-    if auto.find_element("mirror/road_in_mir/legend_assets.png", take_screenshot=True):
+    if is_mirror_map(take_screenshot=True):
         return
     while True:
         # 自动截图

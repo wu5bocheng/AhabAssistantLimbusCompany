@@ -5,6 +5,7 @@ from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 from tasks.base import update_model_for_retry
 from tasks.base.retry import click_title_screen_safely, ensure_simulator_game_started, get_task_stall_timeout, retry
+from tasks.mirror.map_screen import is_mirror_map
 from tasks.mirror.reward_card import get_reward_card
 
 LOOP_COUNT = 30
@@ -74,7 +75,7 @@ def back_init_menu(*, allow_restart: bool = True):
             continue
         if auto.click_element("mirror/road_in_mir/to_window_assets.png", threshold=0.75):
             continue
-        if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+        if is_mirror_map():
             auto.click_element("mirror/road_in_mir/setting_assets.png")
             continue
 

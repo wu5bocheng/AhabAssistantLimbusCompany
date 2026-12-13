@@ -18,6 +18,7 @@ from tasks import sins
 from tasks.base.retry import retry
 from tasks.battle.enemy_skill_detector import find_enemy_skills
 from tasks.event import event_handling
+from tasks.mirror.map_screen import is_mirror_map
 from utils.image_utils import ImageUtils
 from utils.utils import find_skill3
 
@@ -321,7 +322,7 @@ class Battle:
 
             total_count += 1
 
-            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+            if is_mirror_map():
                 if infinite_battle:
                     continue
                 return False
@@ -389,7 +390,7 @@ class Battle:
                             auto.mouse_to_blank()
                             if auto.take_screenshot() is None:
                                 continue
-                            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+                            if is_mirror_map():
                                 return False
                             if auto.click_element("battle/give_up_assets.png"):
                                 sleep(2)
@@ -513,7 +514,7 @@ class Battle:
                     continue
                 break
 
-            if auto.find_element("mirror/road_in_mir/legend_assets.png"):
+            if is_mirror_map():
                 if infinite_battle:
                     continue
                 break
