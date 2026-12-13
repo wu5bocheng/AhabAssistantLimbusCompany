@@ -419,21 +419,14 @@ class Mirror:
                 continue
 
             # 在战斗中
-            if auto.find_element("battle/more_information_assets.png") or auto.find_element(
-                "battle/in_mirror_assets.png"
+            if (
+                auto.find_element("battle/more_information_assets.png")
+                or auto.find_element("battle/in_mirror_assets.png")
+                or battle.has_turn_template()
+                or (self.LOOP_COUNT - main_loop_count >= 5 and battle.has_turn_text())
             ):
                 self._fight()
                 continue
-            elif battle.identify_keyword_turn and self.LOOP_COUNT - main_loop_count < 5:
-                if auto.find_element("battle/turn_assets.png") or auto.find_element("battle/in_mirror_assets.png"):
-                    self._fight()
-                    continue
-            else:
-                turn_bbox = ImageUtils.get_bbox(ImageUtils.load_image("battle/turn_assets.png"))
-                turn_ocr_result = auto.find_text_element("turn", turn_bbox)
-                if turn_ocr_result is not False:
-                    self._fight()
-                    continue
             if auto.find_element("battle/win_rate_card.png") and auto.find_element("battle/gear_right.png"):
                 self._fight()
                 continue
@@ -1289,7 +1282,7 @@ class Mirror:
                 return False
 
             # 如果在战斗中或回到镜牢路线图中，则跳出循环
-            if auto.find_element("battle/turn_assets.png"):
+            if battle.has_turn_template():
                 break
             if auto.find_element("mirror/road_in_mir/legend_assets.png"):
                 break

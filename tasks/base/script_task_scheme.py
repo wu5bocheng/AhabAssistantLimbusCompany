@@ -377,7 +377,7 @@ def script_task() -> None | int:
 
     # 如果是战斗中，先处理战斗
     get_reward = None
-    if auto.click_element("battle/turn_assets.png", take_screenshot=True):
+    if battle.has_turn_template(take_screenshot=True):
         get_reward = battle.fight()
 
     task_list = []

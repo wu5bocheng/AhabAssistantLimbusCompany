@@ -62,11 +62,21 @@ def calculate_the_teams():
         return "7"
 
 
-def find_skill3(background, known_rgb, threshold=40, min_pixels=10):
+def find_skill3(background, known_rgb, threshold=40, min_pixels=10, *, scale=1.0):
+    """用 1440p 像素尺度识别三技能标记，返回输入截图中的局部坐标。"""
+    if not background.size:
+        return []
+    height, width = background.shape[:2]
+    if scale != 1.0:
+        background = cv2.resize(
+            background,
+            (max(1, round(width / scale)), max(1, round(height / scale))),
+            interpolation=cv2.INTER_NEAREST if scale < 1 else cv2.INTER_AREA,
+        )
+    size_ratio = np.array((width / background.shape[1], height / background.shape[0]))
+
     median_rgb = np.median(background, axis=(0, 1)).astype(int)
     blended_rgb = (median_rgb * 0.45 + np.array(known_rgb) * 0.55).astype(int)
-
-    comp = 1
 
     lower_bound = np.clip(blended_rgb - threshold, 0, 255)
     upper_bound = np.clip(blended_rgb + threshold, 0, 255)
@@ -87,27 +97,23 @@ def find_skill3(background, known_rgb, threshold=40, min_pixels=10):
         area = stats[i, cv2.CC_STAT_AREA]
         center = centroids[i]
 
-        if min_pixels * comp <= area:
+        if min_pixels <= area:
             x = int(center[0])
-            x1, x2 = (
-                round(max(0, x - 33 * comp)),
-                round(min(background.shape[1], x + 33 * comp)),
-            )
-            y1, y2 = 0, round(13 * comp)
+            x1, x2 = max(0, x - 33), min(background.shape[1], x + 33)
 
-            region_mask = mask[y1:y2, x1:x2]
+            region_mask = mask[:13, x1:x2]
             similar_pixels = np.count_nonzero(region_mask)
 
-            if similar_pixels >= 26 * comp:
+            if similar_pixels >= 26:
                 cluster_centers.append(center)
 
     # merging neightbouring clusters
     merged = []
     while cluster_centers:
         current = cluster_centers.pop()
-        group = [c for c in cluster_centers if np.linalg.norm(current - c) <= 67 * comp]
-        cluster_centers = [c for c in cluster_centers if np.linalg.norm(current - c) > 66 * comp]
-        merged.append(np.mean([current] + group, axis=0))
+        group = [c for c in cluster_centers if np.linalg.norm(current - c) <= 67]
+        cluster_centers = [c for c in cluster_centers if np.linalg.norm(current - c) > 67]
+        merged.append((np.mean([current] + group, axis=0) + 0.5) * size_ratio - 0.5)
 
     return merged
 

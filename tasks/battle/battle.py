@@ -2,6 +2,7 @@ import random
 import re
 import time
 from dataclasses import dataclass
+from math import ceil, floor
 from time import sleep
 from typing import Callable, Optional
 
@@ -21,6 +22,8 @@ from utils.image_utils import ImageUtils
 from utils.utils import find_skill3
 
 DEFENSE_FOR_SOLO_TURN_LIMIT = 5
+TURN_ASSET = "battle/turn_assets.png"
+TURN_MATCH_THRESHOLD = 0.8
 
 
 @dataclass
@@ -37,8 +40,8 @@ class DefenseForSoloState:
 class Battle:
     def __init__(self, is_tool: bool = False):
         self.first_battle = False
-        self.identify_keyword_turn = True
         self.mouse_click_rate = False
+        self._turn_720_templates = None
         self.INIT_CHANCE = 16
         self.running = True  # 用于外部打断战斗逻辑执行
         self.defense_all_time = False
@@ -179,20 +182,86 @@ class Battle:
             sleep(0.5)
             auto.key_press("enter")
             msg = "使用P+Enter开始战斗"
-            if self.mouse_click_rate:
-                my_scale = cfg.set_win_size / 1440
-                if pos := auto.find_element("battle/win_rate_card.png", threshold=0.75):
-                    pos = [pos[0] + 50 * my_scale, pos[1] - 50 * my_scale]
-                    auto.mouse_click(pos[0], pos[1])
-                    auto.click_element("battle/gear_right.png")
-            else:
-                sleep(1)
-                if not auto.find_element("battle/pause_assets.png", threshold=0.75):
-                    self.mouse_click_rate = True
-                else:
+            sleep(1)
+            screenshot = auto.take_screenshot()
+            if screenshot is not None:
+                if auto.find_element("battle/pause_assets.png", threshold=0.75):
                     self.mouse_click_rate = False
+                elif pos := auto.find_element("battle/win_rate_card.png", threshold=0.75):
+                    if self.mouse_click_rate:
+                        my_scale = screenshot.height / 1440
+                        auto.mouse_click(pos[0] + 50 * my_scale, pos[1] - 50 * my_scale)
+                        auto.click_element("battle/gear_right.png")
+                    self.mouse_click_rate = True
         log.debug(msg)
         return limited_defense_succeeded
+
+    @staticmethod
+    def _load_turn_720_templates():
+        source = ImageUtils.load_image(TURN_ASSET, resize=False)
+        if source is None or not np.any(source):
+            return ()
+        x, y, width, height = cv2.boundingRect(source)
+        left, top = (x // 2 - 1) * 2, (y // 2 - 1) * 2
+        right, bottom = ((x + width + 1) // 2 + 1) * 2, ((y + height + 1) // 2 + 1) * 2
+        templates = []
+        # 720p 每个像素对应素材的 2×2 像素。补齐另外三种采样对齐，保持原阈值。
+        for dx, dy in ((1, 0), (0, 1), (1, 1)):
+            area = (left - dx, top - dy, right - dx, bottom - dy)
+            patch = ImageUtils.crop(source, area, copy=False)
+            scaled = cv2.resize(patch, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+            x, y, width, height = cv2.boundingRect(scaled)
+            sx, sy = left // 2 + x, top // 2 + y
+            bbox = (sx, sy, sx + width, sy + height)
+            templates.append((scaled[y : y + height, x : x + width], bbox))
+        return tuple(templates)
+
+    def has_turn_template(self, *, take_screenshot: bool = False) -> bool:
+        if auto.find_element(TURN_ASSET, threshold=TURN_MATCH_THRESHOLD, take_screenshot=take_screenshot):
+            return True
+        screenshot = auto.screenshot
+        if screenshot is None or screenshot.size != (1280, 720):
+            return False
+        if self._turn_720_templates is None:
+            self._turn_720_templates = self._load_turn_720_templates()
+        gray = np.asarray(screenshot.convert("L"))
+        for template, bbox in self._turn_720_templates:
+            match = ImageUtils.match_template(gray, template, bbox)
+            if match is not None and match[1] >= TURN_MATCH_THRESHOLD:
+                return True
+        return False
+
+    @staticmethod
+    def _read_turn_text(target: str, *, binary: bool = False) -> str:
+        screenshot = auto.screenshot
+        bbox = ImageUtils.get_template_bbox(target)
+        if screenshot is None or bbox is None:
+            return ""
+
+        left, top, right, bottom = bbox
+        scale = screenshot.height / 1440
+        crop = screenshot.crop((floor(left * scale), floor(top * scale), ceil(right * scale), ceil(bottom * scale)))
+        gray = np.asarray(crop.convert("L"))
+        if screenshot.height < 1080:
+            gray = cv2.resize(gray, None, fx=1 / scale, fy=1 / scale, interpolation=cv2.INTER_CUBIC)
+        if binary:
+            gray = cv2.inRange(gray, 50, 255)
+        return "".join(ocr.run(gray).txts or ())
+
+    def has_turn_text(self) -> bool:
+        return "turn" in self._read_turn_text(TURN_ASSET, binary=True).lower()
+
+    def _is_turn_ready(self, missed_frames: int) -> bool:
+        # 识图始终优先。统计整场失败次数的计数器不能用于选择当前回合的识别方式。
+        if auto.find_element("battle/more_information_assets.png") or auto.find_element("battle/win_rate_assets.png"):
+            return True
+        if missed_frames >= 5 and self.has_turn_template():
+            return True
+        if (missed_frames >= 12 or self.mouse_click_rate) and auto.find_element(
+            "battle/win_rate_card.png", threshold=0.75
+        ):
+            return True
+        return missed_frames >= 10 and self.has_turn_text()
 
     @begin_and_finish_time_log(task_name="一次战斗")
     def fight(
@@ -218,7 +287,6 @@ class Battle:
             self.defense_all_time = defense_all_time
         if defense_on_turn1:
             defense_first_round = True
-            turn_ocr_bbox = ImageUtils.get_bbox(ImageUtils.load_image("battle/turn_ocr_assets.png"))
 
         first_turn = True
         defense_for_solo_used_this_turn = False
@@ -329,78 +397,19 @@ class Battle:
                             if auto.click_element("battle/setting_assets.png"):
                                 continue
 
-            # 如果正在战斗待机界面
-            # 更新回合数
-            if infinite_battle and defense_on_turn1:
-                try:
-                    sc = ImageUtils.crop(np.array(auto.screenshot), turn_ocr_bbox)
-                    result = ocr.run(sc)
-                    ocr_result = [result.txts[i] for i in range(len(result.txts))]
-                    ocr_result = "".join(ocr_result)
-                    # 用正则匹配字符串里的数字
-                    m = re.search(r"\d+", ocr_result)
-                    if m:
-                        self.cur_turn = int(m.group())
-                    else:
-                        self.cur_turn = -1
-                    if self.cur_turn == 1:
-                        first_turn = True
-                except:
-                    self.cur_turn = -1  # 表示识别失败
-
-            if fail_count >= 10 or self.identify_keyword_turn is False:
-                # 如果多次识别不到战斗界面
-                try:
-                    turn_bbox = ImageUtils.get_bbox(ImageUtils.load_image("battle/turn_assets.png"))
-                    sc = ImageUtils.crop(np.array(auto.screenshot), turn_bbox)
-                    sc = cv2.inRange(sc, 50, 255)
-                    result = ocr.run(sc)
-                    ocr_result = [result.txts[i] for i in range(len(result.txts))]
-                    ocr_result = "".join(ocr_result).lower()
-                except:
-                    ocr_result = ""
-                if "turn" in ocr_result:
-                    perform_battle_operation()
-                    chance = self.INIT_CHANCE
-                    waiting = self._update_wait_time(waiting, False, total_count)
-                    self.identify_keyword_turn = False
-                    continue
-            elif fail_count >= 5:
-                if auto.click_element("battle/turn_assets.png") or auto.find_element("battle/win_rate_assets.png"):
-                    perform_battle_operation()
-                    chance = self.INIT_CHANCE
-                    waiting = self._update_wait_time(waiting, False, total_count)
-                    continue
-            else:
-                if auto.find_element("battle/more_information_assets.png") or auto.find_element(
-                    "battle/win_rate_assets.png"
-                ):
-                    perform_battle_operation()
-                    chance = self.INIT_CHANCE
-                    waiting = self._update_wait_time(waiting, False, total_count)
-                    continue
+            if self._is_turn_ready(self.INIT_CHANCE - chance):
+                if infinite_battle and defense_on_turn1:
+                    turn_number = re.search(r"\d+", self._read_turn_text("battle/turn_ocr_assets.png"))
+                    self.cur_turn = int(turn_number.group()) if turn_number else -1
+                    if turn_number:
+                        first_turn = self.cur_turn == 1
+                perform_battle_operation()
+                chance = self.INIT_CHANCE
+                waiting = self._update_wait_time(waiting, False, total_count)
+                continue
             if chance < 5:
                 if not infinite_battle:
                     auto.mouse_to_blank()
-                try:
-                    turn_bbox = ImageUtils.get_bbox(ImageUtils.load_image("battle/turn_assets.png"))
-                    sc = ImageUtils.crop(np.array(auto.screenshot), turn_bbox)
-                    sc = cv2.inRange(sc, 50, 255)
-                    result = ocr.run(sc)
-                    ocr_result = [result.txts[i] for i in range(len(result.txts))]
-                    ocr_result = "".join(ocr_result).lower()
-                except:
-                    ocr_result = ""
-                if (
-                    "turn" in ocr_result
-                    or auto.click_element("battle/turn_assets.png")
-                    or auto.find_element("battle/win_rate_assets.png")
-                    or auto.find_element("battle/win_rate_card.png", threshold=0.75)
-                ):
-                    perform_battle_operation()
-                    chance = self.INIT_CHANCE
-                    waiting = self._update_wait_time(waiting, False, total_count)
-                    continue
             if chance == 1:
                 if not infinite_battle:
                     auto.mouse_to_blank()
@@ -412,12 +421,6 @@ class Battle:
                     if not auto.find_element("battle/pause_assets.png"):
                         self.mouse_click_rate = True
                     continue
-            if self.mouse_click_rate:
-                if auto.find_element("battle/win_rate_card.png", threshold=0.75):
-                    perform_battle_operation()
-                    chance = self.INIT_CHANCE
-                    waiting = self._update_wait_time(waiting, False, total_count)
-
             # 如果战斗中途出现事件
             if (
                 choice_event_handling
@@ -625,7 +628,7 @@ class Battle:
 
             skill_3_matches = []
             for sin_color in sins.values():
-                skill_3_matches.extend(find_skill3(sc, sin_color))
+                skill_3_matches.extend(find_skill3(sc, sin_color, scale=scale))
             skill_3_indexes = {round(match[0] / (145 * scale)) for match in skill_3_matches}
             lower_row_indexes = Battle._get_lower_row_skill_indexes(
                 skill_3_indexes,
