@@ -503,6 +503,9 @@ class ConfigModel(BaseModel):
     set_mirror_count: int
     """镜牢的次数"""
 
+    mirror_use_external_2x: bool
+    """Linux 单独刷牢时使用外部 2 倍速预设"""
+
     hard_mirror: int | bool
     """进行困难镜牢"""
 

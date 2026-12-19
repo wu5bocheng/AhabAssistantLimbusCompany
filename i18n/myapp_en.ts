@@ -226,6 +226,14 @@
 <context>
     <name>BaseCheckBox</name>
     <message>
+        <source>单独刷牢时使用外部 2× 预设</source>
+        <translation>Use the external 2× preset for Mirror Dungeon only</translation>
+    </message>
+    <message>
+        <source>使用云机已有的 OpenSpeedy 预设，启动时会重开 Limbus。请开启跳过合成，并关闭日常、换体和再次领奖。</source>
+        <translation>Uses the existing OpenSpeedy preset and restarts Limbus. Skip module crafting and turn off daily tasks, refills, and extra reward claims.</translation>
+    </message>
+    <message>
         <location filename="../app/page_card.py" line="333"/>
         <source>日常/周常</source>
         <translation>Daily/Weekly</translation>

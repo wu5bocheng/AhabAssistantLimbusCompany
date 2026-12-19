@@ -8,6 +8,8 @@ from app import mediator
 from app.windows_toast import TemplateToast, send_toast
 from module.automation import auto
 from module.config import cfg
+from module.farm_preset import FarmPreset
+from module.game_and_screen import game_process
 from module.logger import log
 from module.my_error.my_error import (
     backMainWinError,
@@ -21,6 +23,7 @@ from module.my_error.my_error import (
     withOutGameWinError,
     withOutPicError,
 )
+from module.platform_compat import IS_LINUX
 from module.system_actions import apply_power_keep_awake
 from tasks.base.retry_monitor import retry_monitor
 from tasks.base.script_task_scheme import script_task
@@ -71,6 +74,7 @@ class my_script_task(QThread):
         self.mutex = QMutex()
         self._hooks = hooks or create_ui_task_hooks()
         self._mirror_limit = mirror_limit
+        self._farm_preset = FarmPreset()
 
     def run(self):
         self.mutex.lock()
@@ -98,15 +102,28 @@ class my_script_task(QThread):
             log.exception("脚本线程执行失败")
         finally:
             retry_monitor.stop()
+            if IS_LINUX:
+                QThread.setTerminationEnabled(False)
+                self._farm_preset.close()
             self.mutex.unlock()
 
     def terminate(self):
         retry_monitor.stop()
         super().terminate()
+        if IS_LINUX:
+            # An in-flight arm command must finish before we release the service.
+            self.wait()
+            self._farm_preset.close()
         # TerminateThread 不会释放被杀线程持有的 RLock,换新锁防止后续任务取锁永久阻塞
         auto.reset_safety_locks()
 
     def _run(self):
+        if IS_LINUX:
+            QThread.setTerminationEnabled(False)
+            try:
+                self._farm_preset.prepare(cfg, game_process.stop_proton_game)
+            finally:
+                QThread.setTerminationEnabled(True)
         keep_awake_enabled = bool(cfg.get_value("experimental_keep_screen_awake", False))
         try:
             if keep_awake_enabled:

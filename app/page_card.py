@@ -55,6 +55,7 @@ from module.config import TeamSetting, cfg, theme_list
 from module.config.team_import_export import apply_team_settings, import_team_settings
 from module.help_links import OpenExternal, ScrollTo, ShowDoc, resolve_help_link
 from module.logger import log
+from module.platform_compat import IS_LINUX
 from utils.repo_info import REPO_URL
 
 from .markdown_it_imgdiv import imgdiv_plugin, render_div_close, render_div_open
@@ -429,6 +430,19 @@ class PageMirror(PageCard):
         )
 
         self.mirror_count = MirrorSpinBox(QT_TRANSLATE_NOOP("MirrorSpinBox", "坐牢次数"), "set_mirror_count")
+        self.external_mirror_speed = None
+        if IS_LINUX:
+            self.external_mirror_speed = BaseCheckBox(
+                "mirror_use_external_2x",
+                None,
+                QT_TRANSLATE_NOOP("BaseCheckBox", "单独刷牢时使用外部 2× 预设"),
+                center=False,
+                tips=QT_TRANSLATE_NOOP(
+                    "BaseCheckBox",
+                    "使用云机已有的 OpenSpeedy 预设，启动时会重开 Limbus。请开启跳过合成，并关闭日常、换体和再次领奖。",
+                ),
+                store=cfg,
+            )
 
         self.add_team = QHBoxLayout()
         self.add_team_button = TransparentToolButton(FIF.ADD, None)
@@ -545,6 +559,8 @@ class PageMirror(PageCard):
         self.vbox_advanced.addWidget(self.no_weekly_bonuses)
         self.vbox_advanced.addWidget(self.floor_3_exit)
         self.vbox_advanced.addWidget(self.infinite_dungeons)
+        if self.external_mirror_speed is not None:
+            self.vbox_advanced.addWidget(self.external_mirror_speed)
         self.vbox_advanced.addWidget(self.save_rewards)
         self.vbox_advanced.addWidget(self.hard_mirror_single_bonuses)
         self.vbox_advanced.addWidget(self.select_event_pack)
@@ -822,6 +838,8 @@ class PageMirror(PageCard):
         self.no_weekly_bonuses.retranslateUi()
         self.floor_3_exit.retranslateUi()
         self.infinite_dungeons.retranslateUi()
+        if self.external_mirror_speed is not None:
+            self.external_mirror_speed.retranslateUi()
         self.save_rewards.retranslateUi()
         self.hard_mirror_single_bonuses.retranslateUi()
         self.select_event_pack.retranslateUi()

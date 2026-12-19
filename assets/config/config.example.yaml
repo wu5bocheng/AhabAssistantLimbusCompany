@@ -128,6 +128,7 @@ skip_enkephalin: False # 跳过换体
 # 是否进行自动镜牢
 mirror: False # 是否进行自动镜牢
 set_mirror_count: 1 # 镜牢的次数
+mirror_use_external_2x: false # Linux 单独刷牢时使用云机现有的外部 2 倍速预设
 hard_mirror: False # 进行困难镜牢
 no_weekly_bonuses: False # 不使用每周加成
 floor_3_exit: False # 只打三层
