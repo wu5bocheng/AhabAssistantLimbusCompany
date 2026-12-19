@@ -36,13 +36,16 @@ def back_init_menu(*, allow_restart: bool = True):
         if ensure_simulator_game_started():
             recovery_started_at = monotonic()
             continue
-        if retry() is False:
+        if retry(allow_restart=allow_restart) is False:
             return False
 
         if auto.click_element("home/window_assets.png") and auto.find_element("home/mail_assets.png", model="normal"):
             return True
 
         if auto.find_element("base/notification_close_assets.png"):
+            if not allow_restart:
+                log.warning("检测到维护提示且本次调用禁用内部重启，返回失败")
+                return False
             from datetime import datetime
             from zoneinfo import ZoneInfo
 
@@ -62,9 +65,6 @@ def back_init_menu(*, allow_restart: bool = True):
                     msg = f"当前时间为Limbus周常维护时间，距离正常维护时间结束还有{total_seconds}秒，脚本程序将暂停同样时间"
                     log.info(msg)
                     sleep(total_seconds)
-            if not allow_restart:
-                log.warning("检测到维护提示且本次调用禁用内部重启，返回失败")
-                return False
             restart_game()
             recovery_started_at = monotonic()
             loop_count = LOOP_COUNT

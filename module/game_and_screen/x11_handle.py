@@ -387,8 +387,8 @@ class X11Handle(Handle):
             return False
 
     @_serialized
-    def accepts_desktop_pointer_at(self, x: int, y: int) -> bool:
-        """Use a physical wheel only when this point is in the active game."""
+    def accepts_desktop_pointer_at(self, x: int, y: int, *, allow_held_left: bool = False) -> bool:
+        """Check that a desktop pointer action would reach the active game."""
         if not self.isActive:
             return False
         try:
@@ -396,7 +396,10 @@ class X11Handle(Handle):
             if not (left <= x < right and top <= y < bottom):
                 return False
             root = self._root
-            if root.query_pointer().mask & (X.Button1Mask | X.Button2Mask | X.Button3Mask):
+            blocked = X.Button2Mask | X.Button3Mask
+            if not allow_held_left:
+                blocked |= X.Button1Mask
+            if root.query_pointer().mask & blocked:
                 return False
             hit = root.translate_coords(root, x, y).child
             window = self._window_obj()
@@ -818,25 +821,19 @@ class X11Handle(Handle):
 
 
     def init_game_handle(self, title: str, game) -> bool:
-        """等待 Steam/Proton 的进程及窗口，避免冷启动期间重复拉起游戏。"""
+        """发出一次启动请求，并在有限时间内等待真实游戏窗口。"""
         try:
-            self.init_handle(title)
-            if self.hwnd == 0:
-                if not game.check_game_alive():
-                    log.info(f"未能获取到游戏窗口: {title},尝试启动游戏")
-                    game.start_game()
-                    for _ in range(12):
-                        if game.check_game_alive():
-                            break
-                        time.sleep(5)
-                for _ in range(12):
-                    time.sleep(5)
-                    self.init_handle(title)
-                    if self.hwnd:
-                        break
-            if not self.hwnd:
-                log.error(f"未能获取到游戏窗口: {title}")
-            return bool(self.hwnd)
+            if self.init_handle(title):
+                return True
+            if not game.start_game():
+                log.error(f"Steam 未能启动游戏或清理旧会话: {title}")
+                return False
+            for _ in range(40):
+                time.sleep(3)
+                if self.init_handle(title):
+                    return True
+            log.error(f"等待游戏窗口超时（120 秒）: {title}")
+            return False
         except Exception as error:
             log.error(f"未能获取到游戏窗口: {error}")
             return False

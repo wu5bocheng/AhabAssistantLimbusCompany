@@ -15,6 +15,7 @@ from module.automation import automation as automation_module
 from module.automation import screenshot as screenshot_module
 from module.automation.input_handlers import linux_input
 from module.game_and_screen.x11_handle import X11Handle
+from module.my_error.my_error import cannotOperateGameError
 
 
 def _set_linux_window(monkeypatch, rect: tuple[int, int, int, int]) -> None:
@@ -111,6 +112,41 @@ def test_linux_init_game_does_not_start_steam_twice(monkeypatch) -> None:
     game.start_game.assert_not_called()
     screen.init_handle.assert_called_once_with()
     auto.prepare_input.assert_called_once_with()
+
+
+def test_linux_startup_surfaces_failure_instead_of_looping(monkeypatch) -> None:
+    from tasks.base import script_task_scheme
+
+    init = Mock(return_value=False)
+    monkeypatch.setattr(script_task_scheme, "screen", SimpleNamespace(init_handle=init))
+    monkeypatch.setattr(script_task_scheme, "auto", SimpleNamespace(init_input=Mock()))
+    monkeypatch.setattr(script_task_scheme, "cfg", SimpleNamespace(simulator=False))
+    with pytest.raises(cannotOperateGameError, match="Steam"):
+        script_task_scheme.init_game()
+    init.assert_called_once()
+
+
+def test_selection_retry_keeps_using_window_input_when_overlaid(monkeypatch) -> None:
+    handler = object.__new__(linux_input.LinuxInput)
+    drag = Mock(return_value=True)
+    mouse = Mock()
+    screen = SimpleNamespace(
+        handle=SimpleNamespace(
+            rect=lambda **kwargs: (100, 200, 1380, 920),
+            accepts_desktop_pointer_at=lambda *args, **kwargs: False,
+        ),
+    )
+    monkeypatch.setattr(linux_input, "screen", screen)
+    monkeypatch.setattr(linux_input, "cfg", SimpleNamespace(win_input_type="x11_background", set_win_size=720))
+    monkeypatch.setattr(linux_input, "is_wayland_session", lambda: False)
+    monkeypatch.setattr(linux_input, "pyautogui", mouse)
+    monkeypatch.setattr(handler, "_drag_path", drag)
+
+    assert handler.mouse_drag_for_selection(1005, 225, retry=True)
+    drag.assert_called_once()
+    assert drag.call_args.args[0][-1][0] == (1105, 705)
+    mouse.moveTo.assert_not_called()
+    mouse.mouseDown.assert_not_called()
 
 
 @pytest.mark.parametrize("gate_changed", [False, True])

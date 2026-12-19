@@ -98,7 +98,7 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
         self.wait_pause()
         return True
 
-    def _drag_path(self, plan, settle_duration=0, move_back=True) -> bool:
+    def _drag_path(self, plan, settle_duration=0, move_back=True, *, press_duration=0) -> bool:
         """移到起点后再按下；途中失败也释放已按下的按钮。"""
         if not self._window_is_ready() or not plan:
             return False
@@ -109,6 +109,8 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
         try:
             if backend.mouseDown() is False:
                 return False
+            if press_duration:
+                time.sleep(press_duration)
             for point, duration in plan[1:]:
                 if backend.moveTo(*point, duration=duration) is False:
                     return False
@@ -126,6 +128,60 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
             [(self.pos_offset(x, y), 0), (self.pos_offset(x, y + distance), 0.4)],
             move_back=move_back,
         )
+
+    @staticmethod
+    def _drag_visible_x11_path(start, end, duration) -> bool | None:
+        """Return None when it is unsafe to use the desktop pointer."""
+        handle = screen.handle
+        if pyautogui is None or not all(handle.accepts_desktop_pointer_at(*p) for p in (start, end)):
+            return None
+        window_id = handle.hwnd
+        previous = tuple(pyautogui.position())
+        current = start
+        pressed = False
+        try:
+            pyautogui.moveTo(*start, _pause=False)
+            if handle.hwnd != window_id or not handle.accepts_desktop_pointer_at(*start):
+                return False
+            pyautogui.mouseDown(_pause=False)
+            pressed = True
+            time.sleep(0.08)
+            for step in range(1, 13):
+                point = (start[0], start[1] + round((end[1] - start[1]) * step / 12))
+                time.sleep(duration / 12)
+                if (
+                    tuple(pyautogui.position()) != current
+                    or handle.hwnd != window_id
+                    or not handle.accepts_desktop_pointer_at(*point, allow_held_left=True)
+                ):
+                    return False
+                pyautogui.moveTo(*point, _pause=False)
+                current = point
+            time.sleep(0.18)
+            return (
+                handle.hwnd == window_id
+                and tuple(pyautogui.position()) == current
+                and handle.accepts_desktop_pointer_at(*current, allow_held_left=True)
+            )
+        finally:
+            if pressed:
+                pyautogui.mouseUp(_pause=False)
+            if tuple(pyautogui.position()) == current and handle.accepts_desktop_pointer_at(*current):
+                pyautogui.moveTo(*previous, _pause=False)
+
+    def mouse_drag_for_selection(self, x, y, *, retry=False) -> bool:
+        left, top, right, bottom = screen.handle.rect(client=True)
+        start = (left + int(x), top + int(y))
+        distance = round((420 if retry else 300) * cfg.set_win_size / 1080)
+        end = (start[0], min(start[1] + distance, bottom - 2))
+        if not (left <= start[0] < right and top <= start[1] < end[1] < bottom):
+            return False
+        duration = 0.55
+        if retry and not is_wayland_session() and uses_x11_background_input(cfg.win_input_type):
+            sent = self._drag_visible_x11_path(start, end, duration)
+            if sent is not None:
+                return sent
+        return self._drag_path([(start, 0), (end, duration)], settle_duration=0.18, press_duration=0.08)
 
     def mouse_drag(self, x, y, drag_time=0.1, dx=0, dy=0, move_back=True) -> None:
         self._drag_path(

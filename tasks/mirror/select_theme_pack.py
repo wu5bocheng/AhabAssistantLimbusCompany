@@ -4,28 +4,41 @@ from module.automation import TextMatchResult, auto
 from module.config import cfg, theme_list
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
-from tasks.base.back_init_menu import back_init_menu
+from module.my_error.my_error import cannotOperateGameError
 from utils.path_manager import path_manager
 
+_PACK_MARKER = "mirror/theme_pack/feature_theme_pack_assets.png"
+_PACK_FEATURES = "mirror/theme_pack/theme_pack_features.png"
 
-def _drag_select_pack(pack, *, timeout: float = 6.0, interval: float = 0.5) -> bool:
-    # 拖拽一次，连续三次截图均未识别到卡包及选包页标志且识别到后续页面，才返回 True。
-    auto.mouse_drag_down(pack[0], pack[1])
+
+def _same_pack(packs, target):
+    tolerance = 30 * cfg.set_win_size / 1080
+    return next(
+        (p for p in packs if abs(p[0] - target[0]) <= tolerance and abs(p[1] - target[1]) <= tolerance),
+        None,
+    )
+
+
+def _wait_for_pack_result(pack, timeout, interval):
+    """Return success, or a verified position if the same pack is still selectable."""
     deadline = monotonic() + timeout
     confirmed_frames = 0
+    selectable_frames = 0
+    still_visible = None
     while monotonic() < deadline:
         screenshot = auto.take_screenshot(interval=interval)
-        if monotonic() >= deadline:
-            break
         if screenshot is None:
             confirmed_frames = 0
+            selectable_frames = 0
+            still_visible = None
         else:
-            packs = auto.find_element(
-                "mirror/theme_pack/theme_pack_features.png", find_type="image_with_multiple_targets"
-            )
+            packs = auto.find_element(_PACK_FEATURES, find_type="image_with_multiple_targets") or []
+            marker = auto.find_element(_PACK_MARKER)
+            still_visible = _same_pack(packs, pack) if marker else None
+            selectable_frames = selectable_frames + 1 if still_visible is not None else 0
             selected = (
                 not packs
-                and not auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
+                and not marker
                 and (
                     auto.find_element("mirror/road_in_mir/legend_assets.png")
                     or auto.find_element("mirror/road_in_mir/event_effect_button.png", threshold=0.75)
@@ -34,10 +47,33 @@ def _drag_select_pack(pack, *, timeout: float = 6.0, interval: float = 0.5) -> b
             )
             confirmed_frames = confirmed_frames + 1 if selected else 0
             if confirmed_frames >= 3:
-                return True
+                return True, None
         sleep(min(interval, max(0, deadline - monotonic())))
-    log.info("未能确认卡包选择成功，重试")
+    return False, still_visible if selectable_frames >= 2 else None
+
+
+def _drag_select_pack(pack, *, timeout: float = 6.0, interval: float = 0.45) -> bool:
+    for attempt in range(2):
+        if auto.mouse_drag_for_selection(*pack, retry=bool(attempt)) is False:
+            log.debug("未能完整发送主题包拖拽，检查游戏画面")
+        selected, remaining = _wait_for_pack_result(pack, timeout, interval)
+        if selected:
+            return True
+        if attempt or remaining is None:
+            break
+        # Take a new frame before retrying. Never drag into an unknown transition.
+        if auto.take_screenshot(interval=interval) is None or not auto.find_element(_PACK_MARKER):
+            break
+        packs = auto.find_element(_PACK_FEATURES, find_type="image_with_multiple_targets") or []
+        if (pack := _same_pack(packs, remaining)) is None:
+            break
+        log.info("原主题包仍在选包页，重新定位后再拖拽一次")
     return False
+
+
+def _select_or_stop(pack):
+    if not _drag_select_pack(pack):
+        raise cannotOperateGameError("未能确认镜牢主题包选择。请手动选包后继续，当前镜牢未被退出。")
 
 
 def get_theme_pack_difficulty():
@@ -66,7 +102,6 @@ def switch_theme_pack_difficulty(hard_mode=False):
 @begin_and_finish_time_log(task_name="选择镜牢主题包")
 # 选择镜牢主题包
 def select_theme_pack(hard_mode=False, floor=None, team_num=None, use_custom_theme_pack_weight=False):
-    loop_count = 30
     auto.model = "clam"
     scale = cfg.set_win_size / 1080
     if path_manager.current_language == "zh_cn":
@@ -89,36 +124,42 @@ def select_theme_pack(hard_mode=False, floor=None, team_num=None, use_custom_the
     # 游戏更新后新增的主题包尚未收录时的兜底权重，取自「未知 / unknown」配置项
     unknown_weight = int(theme_pack_list_zh.get("未知", theme_pack_list_en.get("unknown", -5)))
     refresh_times = 3
-    if auto.find_element("mirror/road_in_mir/legend_assets.png", take_screenshot=True):
-        return
-    while True:
+    for loop_count in range(30, -1, -1):
         # 自动截图
         if auto.take_screenshot() is None:
+            sleep(0.3)
             continue
+
+        if auto.find_element("mirror/road_in_mir/legend_assets.png") and not auto.find_element(_PACK_MARKER):
+            return
+        if loop_count < 10:
+            auto.model = "aggressive"
+        elif loop_count < 20:
+            auto.model = "normal"
 
         try:
             if floor == 5 and cfg.select_event_pack:
                 if all_theme_pack := auto.find_element(
-                    "mirror/theme_pack/theme_pack_features.png",
+                    _PACK_FEATURES,
                     find_type="image_with_multiple_targets",
                 ):
                     all_theme_pack.sort(key=lambda pos: (pos[0], pos[1]))
                     log.debug(f"选择卡包: {all_theme_pack[0]}")
-                    if not _drag_select_pack(all_theme_pack[0]):
-                        break
+                    _select_or_stop(all_theme_pack[0])
                     msg = "此次主题包选择了最左边的（活动）卡包"
                     log.info(msg)
                     return
             weight_list = []
             pack_name = []
             if all_theme_pack := auto.find_element(
-                "mirror/theme_pack/theme_pack_features.png",
+                _PACK_FEATURES,
                 find_type="image_with_multiple_targets",
-                take_screenshot=True,
             ):
                 if floor == 5 and cfg.skip_event_pack:
                     all_theme_pack.sort(key=lambda pos: (pos[0], pos[1]))
                     all_theme_pack.pop(0)  # 删除最左边的卡包
+                if not all_theme_pack:
+                    continue
                 for pack in all_theme_pack:
                     top_left = (
                         max(pack[0] - 210 * scale, 0),
@@ -144,54 +185,26 @@ def select_theme_pack(hard_mode=False, floor=None, team_num=None, use_custom_the
                 max_weight = max(weight_list)
                 log.debug(f"当前主题包权重列表：{list(zip(pack_name, weight_list))}")
                 # 如果存在权重最大值大于等于优选阈值的主题包，则选择该主题包
-                if max_weight >= int(theme_list.preferred_thresholds):
+                if max_weight >= int(theme_list.preferred_thresholds) or refresh_times <= 0:
                     max_index = weight_list.index(max_weight)
                     pack = all_theme_pack[max_index]
                     log.debug(f"选择卡包: {pack}")
-                    if not _drag_select_pack(pack):
-                        break
+                    _select_or_stop(pack)
                     msg = f"此次选择卡包关键词：{pack_name[max_index]}"
                     log.info(msg)
                     return
 
+        except cannotOperateGameError:
+            raise
         except Exception as e:
             log.error(f"识别主题包出错:{e}")
             continue
 
-        if refresh_times >= 0 and auto.click_element("mirror/theme_pack/refresh_assets.png"):
+        if refresh_times > 0 and auto.click_element("mirror/theme_pack/refresh_assets.png"):
             refresh_times -= 1
             auto.mouse_to_blank()
             sleep(1)
             continue
-        if refresh_times >= 0 and loop_count < 15:
+        if refresh_times > 0 and loop_count < 15:
             auto.mouse_to_blank(move_back=False)
-
-        # 如果多次刷新仍无达到优选阈值的主题包，则选择权重最大的主题包
-        if refresh_times <= 0:
-            try:
-                max_weight = max(weight_list)
-                max_index = weight_list.index(max_weight)
-                pack = all_theme_pack[max_index]
-                log.debug(f"选择卡包: {pack}")
-                if not _drag_select_pack(pack):
-                    break
-                log.debug("无匹配最低阈值的主题包，选择最高权重主题包")
-                msg = f"无匹配最低阈值的主题包，选择最高权重主题包\n此次选择卡包关键词：{pack_name[max_index]}"
-                log.info(msg)
-                return
-            except Exception as e:
-                log.error(f"选择主题包出错:{e},尝试回到初始界面")
-                back_init_menu()
-                break
-
-        loop_count -= 1
-        if loop_count < 20:
-            auto.model = "normal"
-        if loop_count < 10:
-            auto.model = "aggressive"
-        if loop_count < 0:
-            log.error("无法选取主题包,尝试回到初始界面")
-            back_init_menu()
-            break
-    log.error("无法选取主题包,尝试回到初始界面")
-    back_init_menu()
+    raise cannotOperateGameError("未能识别可选的镜牢主题包。请检查当前选包页后继续。")

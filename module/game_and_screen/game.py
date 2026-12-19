@@ -1,11 +1,13 @@
 import os
-from time import sleep, time
+from time import monotonic, sleep, time
 
 import psutil
 
 from module.config import cfg
 from module.platform_compat import IS_LINUX, IS_WINDOWS, open_uri
 from utils.singletonmeta import SingletonMeta
+
+from .proton_session import LAUNCH_GRACE, ProtonSession
 
 
 class Game(metaclass=SingletonMeta):
@@ -17,14 +19,17 @@ class Game(metaclass=SingletonMeta):
         self.game_path_exists = True
         self.last_check_time = None
         self.check_in_short_time = 0
+        self._session = ProtonSession("1973530", self.process_name) if IS_LINUX else None
+        self._launch_requested_at = None
 
     def check_game_alive(self):
-        """识别 Proton 启动链，并在 Windows 上清理长期无主窗口的游戏进程。"""
+        """判断游戏本体是否运行；Steam/Proton 启动器不算游戏进程。"""
+        if self._session is not None:
+            return bool(self._session.game_processes())
         if IS_WINDOWS:
             import win32gui
 
-        attrs = ["name", "cmdline"] if IS_LINUX else ["name"]
-        for proc in psutil.process_iter(attrs):
+        for proc in psutil.process_iter(["name"]):
             try:
                 if self.process_name in (proc.info["name"] or ""):
                     if not IS_WINDOWS or win32gui.FindWindow("UnityWndClass", cfg.game_title_name):
@@ -34,9 +39,6 @@ class Game(metaclass=SingletonMeta):
                         return True
                     self.log.warning(f"发现无窗口的僵尸游戏进程 {proc.pid}，正在清理")
                     proc.kill()
-                # Proton 初始化前缀时可能只有 Steam 启动命令，避免重复拉起游戏。
-                if IS_LINUX and any(self.process_name in arg for arg in (proc.info["cmdline"] or []) if arg):
-                    return True
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 # 忽略已终止、无权限或僵尸进程
                 continue
@@ -44,6 +46,8 @@ class Game(metaclass=SingletonMeta):
 
     def start_game(self) -> bool:
         """启动游戏"""
+        if self._session is not None:
+            return self._start_proton_game()
         if self.check_game_alive():
             if self.last_check_time is None or time() - self.last_check_time > 60:
                 self.last_check_time = time()
@@ -77,3 +81,25 @@ class Game(metaclass=SingletonMeta):
         except Exception as e:
             self.log.error(f"启动游戏时发生错误：{e}")
         return False
+
+    def _start_proton_game(self) -> bool:
+        if self.check_game_alive() or self._session.launching():
+            return True
+        now = monotonic()
+        if self._launch_requested_at is not None and now - self._launch_requested_at < LAUNCH_GRACE:
+            return True
+        try:
+            if not self._session.cleanup(self.log):
+                return self.check_game_alive() or self._session.launching()
+            open_uri(self.game_url)
+            self._launch_requested_at = monotonic()
+            self.log.info("使用steam命令启动游戏")
+            return True
+        except Exception as e:
+            self.log.error(f"启动 Steam 游戏失败: {e}")
+            return False
+
+    def stop_proton_game(self) -> bool:
+        """关闭游戏与该 Steam App 的 Wine 残留，不关闭 Steam 客户端。"""
+        self._launch_requested_at = None
+        return self._session.stop(self.log)

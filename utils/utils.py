@@ -12,7 +12,7 @@ import numpy as np
 
 from module.config import cfg
 from module.logger import log
-from module.platform_compat import IS_WINDOWS
+from module.platform_compat import IS_LINUX, IS_WINDOWS
 
 if IS_WINDOWS:
     import win32crypt
@@ -266,6 +266,11 @@ def check_game_running() -> bool:
                 return SimulatorControl.connection_device.check_game_alive()
             except Exception:
                 return False
+
+    if IS_LINUX:
+        from module.game_and_screen import game_process
+
+        return game_process.check_game_alive()
 
     import psutil
 

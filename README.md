@@ -100,6 +100,8 @@ Linux（x86_64）可从源码运行或本地构建。本机游戏模式通过 St
 - KDE Wayland 支持按显示器逻辑尺寸换算分数缩放和多屏坐标；分辨率或缩放改变后，请重启并重新授权。游戏必须位于已授权屏幕内，且使用 XWayland 窗口；原生 Wine Wayland 窗口暂不支持定位和截图。
 - Wayland 全局快捷键使用 pynput/XWayland，可能受桌面权限限制；可通过 AALC 界面的暂停、停止按钮操作。窗口截图失败时不会回退到 XWayland 根窗口。
 - X11 可在设置中开启实验性的后台模式；Wayland 仍需保持游戏窗口可见并授权前台输入。选队时，游戏在前台会优先用滚轮，队伍可见时按名称可以直接选择。
+- 镜牢选包拖拽未完成时，仅在确认原卡仍可选的情况下重试一次。X11 后台模式下，重试可在游戏已经聚焦且拖拽路径无遮挡时使用桌面鼠标；无法确认选择则停止本轮脚本，保留当前镜牢。
+- Steam/Proton 启动器不会被当成运行中的游戏。AALC 关闭或恢复游戏时，会定向清理由 Limbus 的 Steam App ID 和游戏前缀确认的残留进程。
 - 模拟器模式使用 ADB（如 Waydroid 或远程 Android 设备），尚需实际游戏流程验证；Windows 专属的 MuMu IPC 会回退到通用 ADB 通道。
 - Python 依赖请使用 `uv sync` 安装：它会排除与 `python-xlib` 文件冲突的旧版 `python3-xlib`。如果旧环境装过两者，更新后执行一次 `uv sync --frozen --reinstall-package python-xlib`。模拟器模式还需系统提供 `adb`（如 `android-tools` 包）。
 - 桌面通知使用 `notify-send`，防休眠使用 `systemd-inhibit`；每日定时任务使用 systemd 用户定时器，登录自启动使用 XDG autostart。

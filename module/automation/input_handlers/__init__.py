@@ -99,6 +99,10 @@ class AbstractInput:
         """Try a real wheel event when this backend can safely target the list."""
         return False
 
+    def mouse_drag_for_selection(self, x, y, *, retry=False) -> bool:
+        """Submit a downward selection gesture; the caller verifies the screen transition."""
+        return self.mouse_drag_down(x, y) is not False
+
     def mouse_drag_down(self, x, y, reverse=1, move_back=True) -> None:
         """鼠标从指定位置向下拖动
 

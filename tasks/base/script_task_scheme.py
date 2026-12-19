@@ -87,6 +87,8 @@ def onetime_mir_process(team_setting: TeamSetting, team_num: int):
             return True
         else:
             return False
+    except cannotOperateGameError:
+        raise
     except Exception as e:
         log.exception(f"镜牢行动出错: {e}")
         return False
@@ -156,8 +158,8 @@ def init_game():
             # Linux/Proton 的启动链可能在数秒后才出现进程；由
             # screen.init_handle() 统一负责首次启动，避免这里先启动一次、
             # init_handle() 再因暂时看不到进程而重复拉起 Steam。
-            while not screen.init_handle():
-                sleep(10)
+            if not screen.init_handle():
+                raise cannotOperateGameError("Steam 未能打开 Limbus 游戏窗口，请检查 Steam 的启动或停止状态")
             auto.prepare_input()
             if cfg.set_windows:
                 screen.set_win()

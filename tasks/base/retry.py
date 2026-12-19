@@ -5,9 +5,10 @@ import psutil
 
 from module.automation import auto
 from module.config import cfg
-from module.game_and_screen import screen
+from module.game_and_screen import game_process, screen
 from module.logger import log
-from module.platform_compat import IS_WINDOWS, kill_pid, kill_process_by_name
+from module.my_error.my_error import cannotOperateGameError
+from module.platform_compat import IS_LINUX, IS_WINDOWS, kill_pid, kill_process_by_name
 from utils.utils import check_game_running
 
 _last_title_screen_tap_time = 0.0
@@ -147,6 +148,10 @@ def kill_game():
             return
         connection_device.close_current_app()
         return
+    if IS_LINUX:
+        if not game_process.stop_proton_game():
+            raise cannotOperateGameError("Limbus Steam 会话未能完全退出，请在 Steam 库中停止游戏后重试")
+        return
     # 通过窗口句柄/进程名关闭游戏进程（Windows 与 Linux 通用逻辑）
     pid = getattr(screen.handle, "pid", 0)
     if pid:
@@ -197,7 +202,7 @@ def check_times(start_time, timeout=None, logs=True):
         return False
 
 
-def retry():
+def retry(*, allow_restart: bool = True):
     """重试连接。
 
     为保证稳定性，retry 内循环始终刷新截图，避免复用旧帧导致误判。
@@ -216,7 +221,9 @@ def retry():
             start_time = time.time()
         if auto.get_restore_time() is not None:
             start_time = max(start_time, auto.get_restore_time())
-        if check_times(start_time):
+        if (allow_restart and check_times(start_time)) or (
+            not allow_restart and time.time() - start_time >= get_task_stall_timeout()
+        ):
             return False
         if auto.take_screenshot() is None:
             continue
@@ -244,6 +251,8 @@ def retry():
         if auto.click_element("base/only_option_assets.png", model="clam"):
             sleep(5)
             if not check_game_running():
+                if not allow_restart:
+                    return False
                 log.debug("检测到游戏未运行，调用 init_game() 重新初始化")
                 from tasks.base.script_task_scheme import init_game
 
@@ -259,4 +268,8 @@ def restart_game():
 
     init_game()
     sleep(3)
-    back_init_menu()
+    if IS_LINUX and not cfg.simulator:
+        if back_init_menu(allow_restart=False) is False:
+            raise cannotOperateGameError("Limbus 已重启，但未能确认主界面；请检查游戏窗口后重试")
+    else:
+        back_init_menu()
