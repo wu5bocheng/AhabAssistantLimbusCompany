@@ -21,6 +21,7 @@ def _set_linux_window(monkeypatch, rect: tuple[int, int, int, int]) -> None:
     handle = SimpleNamespace(
         rect=Mock(return_value=rect),
         bring_window_into_view=Mock(),
+        is_viewable=True,
     )
     monkeypatch.setattr(screenshot_module.screen, "handle", handle)
     monkeypatch.setattr(linux_input.screen, "handle", handle)

@@ -24,10 +24,10 @@ jobs:
       - name: Install virtual desktop dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 libxcb-cursor0
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0
       - name: Install project dependencies
         run: uv sync --frozen
       - name: Lint source
         run: uv run --frozen python scripts/check_ruff.py
       - name: Test Linux desktop and shared code
-        run: xvfb-run -a uv run --frozen pytest -q
+        run: xvfb-run -a sh -c 'export AALC_TEST_X11_DISPLAY="$DISPLAY"; exec uv run --frozen pytest -q'
