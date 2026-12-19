@@ -1,5 +1,6 @@
 """Run on a disposable X11 display with AALC_TEST_X11_DISPLAY set to its name."""
 
+import logging
 import os
 import sys
 
@@ -11,12 +12,13 @@ if os.environ["AALC_TEST_X11_DISPLAY"] != os.environ.get("DISPLAY"):
     pytest.exit("The test display must match DISPLAY")
 
 
-def test_capture_preserves_the_client_image_under_an_overlay():
+def test_capture_preserves_the_client_image_under_an_overlay(caplog):
     from PIL import ImageChops
     from Xlib import X, display
 
     from module.game_and_screen.x11_handle import X11Handle
 
+    caplog.set_level(logging.DEBUG, logger="AALC")
     server = display.Display()
     if not server.has_extension("Composite"):
         server.close()

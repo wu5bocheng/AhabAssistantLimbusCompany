@@ -27,7 +27,7 @@ def test_x11_mouse_click_uses_pyautogui_for_move_and_click(monkeypatch) -> None:
     automation_module = ModuleType("module.automation")
     automation_module.__path__ = ["module/automation"]
     config_module = ModuleType("module.config")
-    config_module.cfg = SimpleNamespace(set_win_size=1080)
+    config_module.cfg = SimpleNamespace(set_win_size=1080, win_input_type="foreground")
     logger_module = ModuleType("module.logger")
     logger_module.log = SimpleNamespace(
         debug=lambda *_args, **_kwargs: None,

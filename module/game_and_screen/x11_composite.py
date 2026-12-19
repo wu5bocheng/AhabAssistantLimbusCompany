@@ -12,6 +12,9 @@ class X11CompositeCapture:
     def __init__(self, display):
         self._display = display
         self._available = display.has_extension("Composite")
+        if self._available:
+            version = display.composite_query_version()
+            self._available = (version.major_version, version.minor_version) >= (0, 2)
         self._window = None
 
     def release_other_than(self, window_id: int) -> None:

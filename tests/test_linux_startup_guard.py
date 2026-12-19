@@ -72,6 +72,7 @@ def test_linux_window_match_does_not_accept_aalc_title() -> None:
 def test_linux_window_lookup_ignores_aalc_window() -> None:
     handle = object.__new__(X11Handle)
     handle._hwnd = 0
+    handle._composite_capture = None
     handle._enum_windows_list = []
     handle._enum_windows = lambda: [
         {
