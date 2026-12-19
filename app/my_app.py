@@ -348,6 +348,22 @@ class MainWindow(FramelessWindow):
         """通过命令行参数控制程序启动行为"""
         # 初始化控制符
         log.debug(f"接收到命令行参数: {argv}")
+        if argv[1:2] == ["resume-mirror"]:
+            from module.mirror_resume import parse_mirror_resume, safe_mirror_profile
+
+            try:
+                limit = parse_mirror_resume(argv[1:])
+            except ValueError as exc:
+                log.warning(f"镜牢恢复启动已拒绝：{exc}")
+                return
+            if self._has_running_script() or self._scheduled_start_pending or self._pending_start_commands:
+                log.warning("镜牢恢复启动已拒绝：已有任务正在运行或等待启动")
+                return
+            if not safe_mirror_profile(cfg):
+                log.warning("镜牢恢复启动已拒绝：当前配置并非跳过换体的单独镜牢任务")
+                return
+            self.farming_interface.interface_left.start_tasks_from_command(mirror_limit=limit)
+            return
         if self._is_start_command(argv) and (self._has_running_script() or self._scheduled_start_pending):
             self._pending_start_commands.append(list(argv))
             self._set_completion_actions_suspended(True)

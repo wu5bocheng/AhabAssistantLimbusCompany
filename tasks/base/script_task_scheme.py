@@ -10,6 +10,7 @@ from module.config import TeamSetting, cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.game_and_screen import game_process, screen
 from module.logger import log
+from module.mirror_resume import MAX_MIRROR_ROUNDS, safe_mirror_profile
 from module.my_error.my_error import cannotOperateGameError, unableToFindTeamError
 from module.platform_compat import IS_LINUX, IS_WINDOWS
 from module.system_actions import (
@@ -79,14 +80,7 @@ def onetime_mir_process(team_setting: TeamSetting, team_num: int):
     # 进行一次镜牢
     try:
         mirror_adventure = Mirror(team_setting, team_num)
-        if mirror_adventure.run():
-            del mirror_adventure
-            mirror_adventure = None
-            back_init_menu()
-            make_enkephalin_module()
-            return True
-        else:
-            return False
+        return mirror_adventure.run()
     except cannotOperateGameError:
         raise
     except Exception as e:
@@ -293,16 +287,22 @@ def Buy_enkephalin():
         raise cannotOperateGameError("狂气换体未完成，请查看日志")
 
 
-def Mirror_task(hooks: TaskHooks | None = None):
-    active_hooks = hooks or get_task_hooks()
-    # 判断执行镜牢任务的次数
+def mirror_budget(limit: int | None = None) -> int:
     mir_times = cfg.set_mirror_count
     if cfg.infinite_dungeons:
-        mir_times = 9999
+        mir_times = MAX_MIRROR_ROUNDS
     if cfg.save_rewards and cfg.hard_mirror:
         mir_times = 1
+    return min(mir_times, limit) if limit is not None else mir_times
+
+
+def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
+    active_hooks = hooks or get_task_hooks()
+    mir_times = mirror_budget(limit)
+    if cfg.save_rewards and cfg.hard_mirror:
         log.info("启用了保存困牢奖励，将只执行一次困牢，并且不结算")
     finish_times = 0
+    log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
     if active_hooks.on_mirror_progress is not None:
         active_hooks.on_mirror_progress(0, mir_times)
     cfg.normalize_and_sync_team_state(persist=False)
@@ -341,8 +341,12 @@ def Mirror_task(hooks: TaskHooks | None = None):
         # 执行一次镜牢任务，根据执行结果进行处理
         mirror_result = onetime_mir_process(team_setting, team_num)
         if mirror_result:
-            cfg.rotate_team_queue()
             mir_times -= 1
+            finish_times += 1
+            # Commit the completed round before menu navigation, resource
+            # refresh or GUI callbacks can fail.
+            log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
+            cfg.rotate_team_queue()
             if cfg.hard_mirror and cfg.auto_hard_mirror:
                 chance = cfg.hard_mirror_chance - 1
                 cfg.set_value("hard_mirror_chance", chance)
@@ -350,22 +354,30 @@ def Mirror_task(hooks: TaskHooks | None = None):
                     cfg.set_value("hard_mirror", False)
 
             # 更新进度条
-            finish_times += 1
             if active_hooks.on_mirror_progress is not None:
                 active_hooks.on_mirror_progress(finish_times, mir_times)
             msg = f"已完成 {finish_times} 次镜牢"
             log.info(msg)
-            if finish_times == 1 and cfg.re_claim_rewards:  # 完成第一次镜牢后重新领取奖励
+            back_init_menu()
+            if limit is None:
+                make_enkephalin_module()
+            if limit is None and finish_times == 1 and cfg.re_claim_rewards:  # 完成第一次镜牢后重新领取奖励
                 to_get_reward()
 
     if active_hooks.on_mirror_finished is not None:
         active_hooks.on_mirror_finished()
-    if cfg.re_claim_rewards and finish_times > 1:
+    if limit is None and cfg.re_claim_rewards and finish_times > 1:
         to_get_reward()
 
 
-def script_task(hooks: TaskHooks | None = None) -> None | int:
+def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = None) -> None | int:
     active_hooks = hooks or get_task_hooks()
+    if mirror_limit is not None and (
+        type(mirror_limit) is not int or not 1 <= mirror_limit <= MAX_MIRROR_ROUNDS or not safe_mirror_profile(cfg)
+    ):
+        raise cannotOperateGameError("镜牢恢复启动已拒绝：局数或当前任务配置无效")
+    if safe_mirror_profile(cfg):
+        log.info(f"AALC_MIRROR_BUDGET_V1 0 {mirror_budget(mirror_limit)}")
     start_time = time()
     # 获取（启动）游戏对游戏窗口进行设置
     init_game()
@@ -384,7 +396,7 @@ def script_task(hooks: TaskHooks | None = None) -> None | int:
     log.debug(f"初始化图片路径: {path_manager.pic_path}")
     retry_monitor.start()
 
-    if cfg.resonate_with_Ahab:
+    if mirror_limit is None and cfg.resonate_with_Ahab:
         Resonate_with_Ahab()
 
     # 如果是战斗中，先处理战斗
@@ -407,7 +419,7 @@ def script_task(hooks: TaskHooks | None = None) -> None | int:
 
     # 执行镜牢任务
     if cfg.mirror:
-        task_list.append(lambda: Mirror_task(hooks=active_hooks))
+        task_list.append(lambda: Mirror_task(hooks=active_hooks, limit=mirror_limit))
 
     for task in task_list:
         task()
@@ -426,7 +438,7 @@ def script_task(hooks: TaskHooks | None = None) -> None | int:
     run_time = f"{int(hours):02}:{int(minutes):02}:{int(seconds):02}"
     if active_hooks.on_task_completed is not None:
         active_hooks.on_task_completed(run_time)
-    if cfg.resonate_with_Ahab:
+    if mirror_limit is None and cfg.resonate_with_Ahab:
         Resonate_with_Ahab()
 
     should_exit_aalc = False

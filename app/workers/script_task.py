@@ -66,19 +66,21 @@ def create_ui_task_hooks() -> TaskHooks:
 
 
 class my_script_task(QThread):
-    def __init__(self, hooks: TaskHooks | None = None):
+    def __init__(self, hooks: TaskHooks | None = None, *, mirror_limit: int | None = None):
         super().__init__()
         self.mutex = QMutex()
         self._hooks = hooks or create_ui_task_hooks()
+        self._mirror_limit = mirror_limit
 
     def run(self):
         self.mutex.lock()
 
         try:
             self._run()
+        except userStopError as e:
+            self.exception = e
         except (
             ConnectionError,
-            userStopError,
             unableToFindTeamError,
             unexpectNumError,
             cannotOperateGameError,
@@ -90,6 +92,7 @@ class my_script_task(QThread):
             withOutAdminError,
         ) as e:
             self.exception = e
+            log.warning(f"脚本线程执行失败: {e}")
         except Exception as e:
             self.exception = e
             log.exception("脚本线程执行失败")
@@ -108,7 +111,7 @@ class my_script_task(QThread):
         try:
             if keep_awake_enabled:
                 apply_power_keep_awake(True)
-            ret = script_task(hooks=self._hooks)
+            ret = script_task(hooks=self._hooks, mirror_limit=self._mirror_limit)
             if ret == 0:
                 mediator.kill_signal.emit()
         finally:
