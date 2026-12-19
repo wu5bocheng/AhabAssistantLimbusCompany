@@ -8,11 +8,22 @@ from tasks.base import make_enkephalin_module as exchange
 
 @pytest.fixture
 def game(monkeypatch):
-    state = SimpleNamespace(price=26, declined=None, transitions={26: 52, 52: 78}, paid=[])
+    state = SimpleNamespace(
+        price=26,
+        declined=None,
+        transitions={26: 52, 52: 78, 78: 104},
+        paid=[],
+        enkephalin=13,
+        cap=121,
+        conversions=[],
+        blocked_when_full=False,
+    )
 
     def find(asset, **kwargs):
         if "lunacy_spend_" in asset:
             return (611, 292) if asset == exchange._price_asset(state.price) else None
+        if state.price == 104 and asset in (exchange._LUNACY_ICON, exchange._CANCEL):
+            return (640, 300)
         return None
 
     def click(asset, **kwargs):
@@ -20,8 +31,16 @@ def game(monkeypatch):
         if asset == exchange._CONFIRM:
             if state.price == state.declined:
                 return False
+            if state.blocked_when_full and state.enkephalin >= state.cap:
+                return False
             state.paid.append(state.price)
+            state.enkephalin += state.cap
             state.price = state.transitions.get(state.price, state.price)
+        return True
+
+    def convert(**kwargs):
+        state.conversions.append(state.enkephalin)
+        state.enkephalin %= 20
         return True
 
     monkeypatch.setattr(exchange, "auto", SimpleNamespace(
@@ -30,7 +49,7 @@ def game(monkeypatch):
         click_element=Mock(side_effect=click),
     ))
     monkeypatch.setattr(exchange, "cfg", SimpleNamespace(Dr_Grandet_mode=False))
-    monkeypatch.setattr(exchange, "make_enkephalin_module", Mock(return_value=True))
+    monkeypatch.setattr(exchange, "make_enkephalin_module", Mock(side_effect=convert))
     monkeypatch.setattr(exchange, "sleep", lambda _: None)
     monkeypatch.setattr(exchange, "retry", lambda: None)
     return state
@@ -41,7 +60,26 @@ def test_missing_second_confirmation_never_advances_to_third(game):
     assert exchange.lunacy_to_enkephalin(times=3) is False
     assert game.paid == [26]
     assert game.price == 52
-    assert exchange.auto.click_element.call_count == 5
+
+
+def test_converts_between_verified_purchases_to_avoid_full_energy(game):
+    game.blocked_when_full = True
+    assert exchange.lunacy_to_enkephalin(times=3) is True
+    assert game.paid == [26, 52, 78]
+    assert game.conversions == [13, 134, 135, 136]
+
+
+def test_does_not_buy_later_tier_when_reopened_panel_does_not_show_expected_price(game):
+    convert = exchange.make_enkephalin_module.side_effect
+
+    def lost_tier(**kwargs):
+        if game.paid:
+            game.price = 78
+        return convert(**kwargs)
+
+    exchange.make_enkephalin_module.side_effect = lost_tier
+    assert exchange.lunacy_to_enkephalin(times=3) is False
+    assert game.paid == [26]
 
 
 def test_already_sent_purchase_is_not_replayed_when_screen_does_not_update(game):

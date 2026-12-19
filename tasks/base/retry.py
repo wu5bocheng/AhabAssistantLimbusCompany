@@ -8,7 +8,7 @@ from module.config import cfg
 from module.game_and_screen import game_process, screen
 from module.logger import log
 from module.my_error.my_error import cannotOperateGameError
-from module.platform_compat import IS_LINUX, IS_WINDOWS, kill_pid, kill_process_by_name
+from module.platform_compat import IS_LINUX, IS_WINDOWS, kill_pid, kill_process_by_name, uses_x11_background_input
 from utils.utils import check_game_running
 
 _last_title_screen_tap_time = 0.0
@@ -56,13 +56,25 @@ def ensure_simulator_game_started() -> bool:
 def click_title_screen_safely() -> None:
     """标题页点击入口，避开账号、清缓存和中间弹窗区域。"""
     global _last_title_screen_tap_time
-    if not cfg.simulator:
+    x11_background = not cfg.simulator and IS_LINUX and uses_x11_background_input(cfg.win_input_type)
+    if not cfg.simulator and not x11_background:
         auto.mouse_click_blank()
         return
 
-    now = time.time()
-    if now - _last_title_screen_tap_time < 15:
+    now = time.monotonic()
+    if now - _last_title_screen_tap_time < (3 if x11_background else 15):
         return
+
+    if x11_background:
+        frame = auto.screenshot
+        if frame is None:
+            return
+        # Wine may ignore corner clicks on the title screen. Use the visible
+        # Touch to Start area, scaled from the actual game client image.
+        _last_title_screen_tap_time = now
+        auto.mouse_click(round(frame.width * 0.50), round(frame.height * 0.77))
+        return
+
     _last_title_screen_tap_time = now
 
     height = int(cfg.set_win_size or 1080)

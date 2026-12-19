@@ -251,6 +251,17 @@ def make_enkephalin_module(
         continue
 
 
+def _open_lunacy_panel() -> bool:
+    """合成当前体力后，在新截图上打开狂气兑换页。"""
+    if make_enkephalin_module(cancel=False, skip=False, task_name="狂气换体") is False:
+        return False
+    if auto.take_screenshot() is None or not _click_exchange_button(_USE_LUNACY):
+        log.error("无法打开狂气换体面板")
+        return False
+    sleep(0.5)
+    return True
+
+
 @begin_and_finish_time_log(task_name="狂气换体", calculate_time=False)
 def lunacy_to_enkephalin(times=0):
     if times <= 0:
@@ -258,19 +269,19 @@ def lunacy_to_enkephalin(times=0):
     if times > len(_PRICES):
         log.error(f"不支持的狂气换体次数: {times}")
         return False
-    if make_enkephalin_module(cancel=False, skip=False, task_name="狂气换体") is False:
+    if not _open_lunacy_panel():
         return False
-    if auto.take_screenshot() is None or not _click_exchange_button(_USE_LUNACY):
-        log.error("无法打开狂气换体面板")
-        return False
-    sleep(0.5)
 
     waited_for_timing = False
+    expected_after_conversion = None
     for index, price in enumerate(_PRICES[:times]):
         if auto.take_screenshot() is None:
             log.error("狂气换体时截图失败")
             return False
         if not auto.find_element(_price_asset(price)):
+            if price == expected_after_conversion:
+                log.error(f"合成模块后未能重新确认 {price} 狂气档，停止后续购买")
+                return False
             continue
         if cfg.Dr_Grandet_mode and not waited_for_timing:
             while get_the_timing() is False:
@@ -286,8 +297,19 @@ def lunacy_to_enkephalin(times=0):
             return False
         log.info(f"{price} 狂气档：已观察到档位更新")
 
+        if index + 1 < times:
+            # Purchasing once can leave stamina above its cap and disable the
+            # next confirmation. Make room before attempting another purchase.
+            if not _click_exchange_button(_CANCEL):
+                log.error(f"{price} 狂气档付款已验证，但未能关闭面板以合成模块")
+                return False
+            if not _open_lunacy_panel():
+                log.error(f"{price} 狂气档付款已验证，但未能合成模块并重新打开狂气面板")
+                return False
+            expected_after_conversion = following
+
     if not _click_exchange_button(_CANCEL):
-        if not auto.find_element("home/enkephalin_box_assets"):
+        if not auto.find_element("home/enkephalin_box_assets.png"):
             log.error("无法关闭狂气换体面板")
             return False
     sleep(0.5)
