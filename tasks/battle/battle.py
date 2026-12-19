@@ -167,50 +167,36 @@ class Battle:
             defense_solution = self._defense_this_round_creature if is_creature_battle else self._defense_this_round
 
         if use_limited_defense or use_first_round_defense:
-            if use_limited_defense:
-                msg = f"小指良单通连续防御（剩余{defense_for_solo_state.remaining_turns}回合），开始战斗"
-            else:
-                msg = "第一回合全员防御，开始战斗"
-            if defense_solution() is False:
+            mode_name = "小指良单通连续防御" if use_limited_defense else "第一回合全员防御"
+            started = defense_solution()
+            if not self.running:
+                return False
+            if started:
+                msg = f"{mode_name}后确认开战"
                 if use_limited_defense:
-                    msg = "小指良单通连续防御失败，本回合改为P+Enter"
-                else:
-                    msg = "第一回合全员防御失败，本场战斗改为P+Enter"
-                auto.key_press("p")
-                sleep(0.5)
-                auto.key_press("enter")
-            elif use_limited_defense:
-                defense_for_solo_state.consume_turn()
-                limited_defense_succeeded = True
-                log.info(f"小指良单通连续防御已执行，剩余 {defense_for_solo_state.remaining_turns} 回合")
-                if defense_for_solo_state.remaining_turns == 0:
-                    log.info("本次镜牢的连续防御已完成，后续回合恢复普通战斗操作")
-            sleep(2)
-            if not auto.find_element("battle/pause_assets.png", take_screenshot=True):
-                auto.key_press("p")
-                sleep(0.5)
-                auto.key_press("enter")
+                    defense_for_solo_state.consume_turn()
+                    limited_defense_succeeded = True
+                    log.info(f"小指良单通连续防御已执行，剩余 {defense_for_solo_state.remaining_turns} 回合")
+                    if defense_for_solo_state.remaining_turns == 0:
+                        log.info("本次镜牢的连续防御已完成，后续回合恢复普通战斗操作")
+            else:
+                msg = f"{mode_name}未确认开战，本回合改为P+Enter"
+                self._start_auto_battle()
         elif self.defense_all_time:
-            msg = "使用全员防御模式开始战斗"
-            defense_solution()
+            msg = "全员防御后确认开战" if defense_solution() else "全员防御后未确认开战"
         elif (avoid_skill_3 or prioritize_skill_3) and auto.find_element("battle/gear_left.png", threshold=0.9):
             use_prioritize_skill_3 = prioritize_skill_3 and not avoid_skill_3
             mode_name = "优先" if use_prioritize_skill_3 else "避免"
-            msg = f"使用{mode_name}3技能模式开始战斗"
-            if self._chain_battle(prioritize_skill_3=use_prioritize_skill_3) is False:
-                msg = f"使用{mode_name}三技能的链接战失败，本场战斗改为P+Enter"
-                auto.key_press("p")
-                sleep(0.5)
-                auto.key_press("enter")
-            sleep(2)
-            if not auto.find_element("battle/pause_assets.png", take_screenshot=True):
-                auto.key_press("p")
-                sleep(0.5)
-                auto.key_press("enter")
+            started = self._chain_battle(prioritize_skill_3=use_prioritize_skill_3)
+            if not self.running:
+                return False
+            if started:
+                msg = f"使用{mode_name}3技能模式确认开战"
+            else:
+                msg = f"使用{mode_name}3技能模式未确认开战，本回合改为P+Enter"
+                self._start_auto_battle()
         else:
-            auto.key_press("p")
-            sleep(0.5)
-            auto.key_press("enter")
+            self._start_auto_battle()
             msg = "使用P+Enter开始战斗"
             if self.mouse_click_rate:
                 my_scale = cfg.set_win_size / 1440
@@ -226,6 +212,30 @@ class Battle:
                     self.mouse_click_rate = False
         log.debug(msg)
         return limited_defense_succeeded
+
+    def _start_auto_battle(self) -> None:
+        if not self.running:
+            return
+        auto.key_press("p")
+        sleep(0.5)
+        if self.running:
+            auto.key_press("enter")
+
+    def _submit_prepared_round(self) -> bool:
+        """提交已选的技能，并在多帧里确认战斗已经开始。"""
+        if not self.running or auto.key_press("enter") is False:
+            return False
+
+        deadline = time.monotonic() + 3.0
+        while self.running and time.monotonic() < deadline:
+            sleep(0.2)
+            if not self.running or auto.take_screenshot(interval=0.2) is None:
+                continue
+            if auto.find_element("battle/pause_assets.png") or auto.find_element(
+                "battle/battle_finish_confirm_assets.png"
+            ):
+                return True
+        return False
 
     @begin_and_finish_time_log(task_name="一次战斗")
     def fight(
@@ -632,8 +642,7 @@ class Battle:
             return valid_indexes - skill_3_indexes
         return skill_3_indexes
 
-    @staticmethod
-    def _chain_battle(prioritize_skill_3: bool = False) -> bool:
+    def _chain_battle(self, prioritize_skill_3: bool = False) -> bool:
         try:
             scale = cfg.set_win_size / 1440
 
@@ -697,34 +706,27 @@ class Battle:
 
             skill_list.append([gear_right[0] + 5 * skill_nums * scale, gear_right[1] + 150 * scale])
 
-            auto.mouse_drag_link(skill_list)
+            if auto.mouse_drag_link(skill_list) is False:
+                return False
 
             auto.mouse_to_blank()
-
             sleep(0.5)
-
-            auto.key_press("enter")
-
-            sleep(1)
-            return True
+            return self._submit_prepared_round()
         except Exception:
             return False
 
-    @staticmethod
-    def _defense_this_round(move_back: bool = False) -> bool:
+    def _defense_this_round(self, move_back: bool = False) -> bool:
         try:
             scale = cfg.set_win_size / 1440
 
             gear_left = auto.find_element("battle/gear_left.png")
-
-            gear_1 = [gear_left[0] + 100 * scale, gear_left[1] - 35 * scale]
             gear_right = auto.find_element("battle/gear_right.png")
-            gear_2 = [gear_right[0] - 100 * scale, gear_right[1]]
+            if gear_left is None or gear_right is None:
+                return False
 
-            bbox = (gear_1[0], gear_1[1] - 15 * scale, gear_2[0], gear_1[1])
-
-            skill_nums = int((bbox[2] - bbox[0]) / (145 * scale))
-
+            skill_nums = int((gear_right[0] - gear_left[0] - 200 * scale) / (145 * scale))
+            if skill_nums <= 0:
+                return False
             skill_list = []
             Battle._calculate_skills_position(skill_list, gear_left, skill_nums)
 
@@ -738,17 +740,16 @@ class Battle:
             skill_list.insert(0, gear_left)
             skill_list.append([gear_right[0] + 5 * skill_nums * scale, gear_right[1] + 150 * scale])
 
-            auto.mouse_drag_link(skill_list)
+            if auto.mouse_drag_link(skill_list) is False:
+                return False
 
             auto.mouse_to_blank(move_back=move_back)
-
-            sleep(1)
-            return True
+            sleep(0.5)
+            return self._submit_prepared_round()
         except Exception:
             return False
 
-    @staticmethod
-    def _defense_this_round_creature(retry_times: int = 3) -> bool:
+    def _defense_this_round_creature(self, retry_times: int = 3) -> bool:
         """集中遭遇战守备：首轮识别一次，失败后逐技能重新定位。"""
         try:
             scale = cfg.set_win_size / 1440
@@ -809,12 +810,12 @@ class Battle:
                     auto.mouse_click(*center)
                     sleep(0.3)
                 else:
-                    auto.key_press("enter")
-                    sleep(1)
-                    if auto.find_element("battle/pause_assets.png", take_screenshot=True):
+                    if self._submit_prepared_round():
                         log.debug(f"集中遭遇战守备第{attempt + 1}轮开战成功")
                         return True
                     log.debug("守备分配后未开战，重新定位并分配")
+                if not self.running:
+                    return False
                 auto.key_press("p")
             return False
         except Exception:

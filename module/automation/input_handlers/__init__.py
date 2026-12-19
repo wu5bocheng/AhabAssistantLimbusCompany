@@ -114,13 +114,13 @@ class AbstractInput:
         """
         raise InterruptedError(f"未实现的输入方法 {self.__class__.__name__}.mouse_drag_down")
 
-    def mouse_drag_link(self, position: list, drag_time=0.1, move_back=False) -> None:
+    def mouse_drag_link(self, position: list, drag_time=0.1, move_back=False) -> bool | None:
         """鼠标从指定位置拖动到指定位置
         Args:
-            x (int): 起始x坐标
-            y (int): 起始y坐标
-            position (list): 目标位置列表
+            position (list): 从起点开始的路径坐标列表
             drag_time (float): 拖动时间
+        Returns:
+            bool | None: False 表示拖动失败；未提供结果的输入实现返回 None。
         """
         raise InterruptedError(f"未实现的输入方法 {self.__class__.__name__}.mouse_drag_link")
 
@@ -149,7 +149,7 @@ class AbstractInput:
         """
         raise InterruptedError(f"未实现的输入方法 {self.__class__.__name__}.mouse_to_blank")
 
-    def key_press(self, key: str) -> None:
+    def key_press(self, key: str) -> bool | None:
         raise InterruptedError(f"未实现的输入方法 {self.__class__.__name__}.key_press")
 
     def input_text(self, text: str) -> None:

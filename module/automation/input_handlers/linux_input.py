@@ -252,12 +252,13 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
         self.backend.moveTo(int(coordinate[0]), int(coordinate[1]))
         self.wait_pause()
 
-    def mouse_drag_link(self, position: list, drag_time=0.1, move_back=False) -> None:
-        self._drag_path([(self.pos_offset(*pos), drag_time) for pos in position], move_back=move_back)
+    def mouse_drag_link(self, position: list, drag_time=0.1, move_back=False) -> bool:
+        return self._drag_path([(self.pos_offset(*pos), drag_time) for pos in position], move_back=move_back)
 
     def key_press(self, key):
-        if self._window_is_ready():
-            self.backend.press(key)
+        if not self._window_is_ready():
+            return False
+        return self.backend.press(key)
 
     def input_text(self, text: str):
         if not text:
