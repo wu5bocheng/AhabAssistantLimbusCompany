@@ -8,6 +8,72 @@ from module.logger import log
 from .retry import retry
 
 
+_MAX = "enkephalin/all_in_assets.png"
+_CONFIRM = "enkephalin/enkephalin_confirm_assets.png"
+_CANCEL = "enkephalin/enkephalin_cancel_assets.png"
+_USE_LUNACY = "enkephalin/use_lunacy_assets.png"
+_LUNACY_ICON = "enkephalin/lunacy_assets.png"
+_PRICES = (26, 52, 78)
+
+
+def _click_exchange_button(target):
+    """These controls use the matched center, including at lower resolutions."""
+    return auto.click_element(target, offset=False)
+
+
+def _click_exchange_confirm(required_asset=None):
+    """Only confirm a fresh frame with the expected panel/price."""
+    for _ in range(3):
+        if auto.take_screenshot() is not None and (
+            required_asset is None or auto.find_element(required_asset)
+        ):
+            if _click_exchange_button(_CONFIRM):
+                return True
+        sleep(0.3)
+    return False
+
+
+def _module_has_insufficient_energy():
+    """The disabled Confirm can still match its normal template; read the panel warning."""
+    import cv2
+    import numpy as np
+
+    from module.ocr import ocr
+
+    frame = auto.take_screenshot(gray=False)
+    if frame is None:
+        return False
+    scale = frame.height / 720
+    left, top, right, bottom = (round(value * scale) for value in (465, 478, 815, 551))
+    pixels = np.asarray(frame.convert("RGB").crop((left, top, right, bottom)), dtype=np.int16)
+    red, green, blue = np.moveaxis(pixels, -1, 0)
+    warning = (red - green > 35) & (red - blue > 25)
+    if not warning.any():
+        return False
+    mask = np.where(warning, 0, 255).astype(np.uint8)
+    enlarged = cv2.resize(mask, (700, 146), interpolation=cv2.INTER_LINEAR)
+    words = "".join("".join(ocr.run(enlarged).txts or ()).casefold().split())
+    return "insufficientenkephalin" in words or any(
+        text in words for text in ("脑啡肽不足", "脑啡肽数量不足", "脑啡肽不够", "体力不足")
+    )
+
+
+def _price_asset(price):
+    return f"enkephalin/lunacy_spend_{price}_assets.png"
+
+
+def _wait_for_lunacy_purchase(price, next_price):
+    # A sent confirmation is never retried just because the view did not update.
+    for _ in range(5):
+        if auto.take_screenshot() is not None and not auto.find_element(_price_asset(price)):
+            if next_price is not None and auto.find_element(_price_asset(next_price)):
+                return True
+            if next_price is None and auto.find_element(_LUNACY_ICON) and auto.find_element(_CANCEL):
+                return True
+        sleep(0.3)
+    return False
+
+
 def get_the_timing(return_time=False):
     if module_position := auto.find_element("enkephalin/lunacy_assets.png", take_screenshot=True):
         my_scale = cfg.set_win_size / 1440
@@ -114,6 +180,7 @@ def make_enkephalin_module(cancel=True, skip=True, *, task_name: str = "体力�
                 mediator.link_start.emit()
                 message = f"脚本卡死在{task_name}，请检查语言配置，或检查电脑配置是否支持"
                 mediator.warning.emit(message)
+            return False
         # 自动截图
         if auto.take_screenshot() is None:
             continue
@@ -137,9 +204,9 @@ def make_enkephalin_module(cancel=True, skip=True, *, task_name: str = "体力�
             start_time = time.time()
             continue
         panel_visible = bool(
-            auto.find_element("enkephalin/use_lunacy_assets.png", threshold=use_lunacy_threshold)
-            or auto.find_element("enkephalin/enkephalin_cancel_assets.png", threshold=popup_marker_threshold)
-            or auto.find_element("enkephalin/all_in_assets.png", threshold=all_in_threshold)
+            auto.find_element(_USE_LUNACY, threshold=use_lunacy_threshold)
+            or auto.find_element(_CANCEL, threshold=popup_marker_threshold)
+            or auto.find_element(_MAX, threshold=all_in_threshold)
         )
         if not panel_visible:
             if now_time - last_open_panel_click_time >= open_panel_click_cooldown and auto.click_element(
@@ -150,25 +217,29 @@ def make_enkephalin_module(cancel=True, skip=True, *, task_name: str = "体力�
                 last_open_panel_click_time = now_time
                 sleep(0.5)
             continue
-        if auto.click_element(
-            "enkephalin/all_in_assets.png",
-            threshold=all_in_threshold,
-        ):
-            sleep(0.2)
+        if auto.find_element(_MAX, threshold=all_in_threshold):
+            insufficient = _module_has_insufficient_energy()
             if auto.take_screenshot() is None:
                 continue
-            auto.click_element("enkephalin/enkephalin_confirm_assets.png")
+            if insufficient:
+                log.info("体力不足 20，跳过脑啡肽模块兑换")
+                return not cancel or bool(_click_exchange_button(_CANCEL))
+            if not _click_exchange_button(_MAX):
+                sleep(0.2)
+                continue
+            if not _click_exchange_confirm(_USE_LUNACY):
+                log.error(f"{task_name}：已尝试点最大化，但没有提交确认")
+                return False
             sleep(0.4)
             if retry() is False:
                 log.error(f"{task_name}时因网络原因执行失败")
                 return False
             if cancel:
-                auto.click_element("enkephalin/enkephalin_cancel_assets.png")
+                _click_exchange_button(_CANCEL)
             return True
-        elif panel_visible:
+        else:
             # 如果可见换体界面但不可见全换按钮, 则说明上次操作未恢复初始界面
-            if not auto.click_element("enkephalin/enkephalin_cancel_assets.png"):
-                auto.mouse_click_blank()
+            _click_exchange_button(_CANCEL)
 
         sleep(0.2)
         continue
@@ -176,60 +247,42 @@ def make_enkephalin_module(cancel=True, skip=True, *, task_name: str = "体力�
 
 @begin_and_finish_time_log(task_name="狂气换体", calculate_time=False)
 def lunacy_to_enkephalin(times=0):
-    make_enkephalin_module(cancel=False, skip=False, task_name="狂气换体")
-    auto.click_element("enkephalin/use_lunacy_assets.png")
+    if times <= 0:
+        return True
+    if times > len(_PRICES):
+        log.error(f"不支持的狂气换体次数: {times}")
+        return False
+    if make_enkephalin_module(cancel=False, skip=False, task_name="狂气换体") is False:
+        return False
+    if auto.take_screenshot() is None or not _click_exchange_button(_USE_LUNACY):
+        log.error("无法打开狂气换体面板")
+        return False
     sleep(0.5)
-    Grandet = False
-    lunacy_map = {
-        1: "26",
-        2: "52",
-        3: "78",
-    }
-    forward = True
-    # 前向模式标识 处于判断当前换体次数时
-    time = 1
-    while time < times + 1:
-        if auto.take_screenshot() is None:
-            sleep(0.5)
-            if auto.take_screenshot() is None:
-                log.error("狂气换体时截图失败")
-                break
-        used_lunacy = lunacy_map.get(time)
-        if not used_lunacy:
-            log.error(f"无法识别的狂气换体次数: {time}")
-            break
-        lunacy_asset = f"enkephalin/lunacy_spend_{used_lunacy}_assets.png"
-        if auto.find_element(lunacy_asset):
-            forward = False
-            # 葛朗台模式
-            if cfg.Dr_Grandet_mode:
-                while get_the_timing() is False:
-                    if Grandet:
-                        break
-                    sleep(2)
-                Grandet = True
-            auto.click_element("enkephalin/enkephalin_confirm_assets.png")
-            sleep(1)
-            if retry() is False:
-                log.error("狂气换体时重试失败")
-                break
-        elif not forward:
-            forward = True
-            # 非前向模式时, 遇到寻找失败可能是上一次点击时出错
-            # 回退至上次换体并重复执行一次
-            time -= 1
-            continue
-        if time == times:
-            # 最后一步时, 检查是否成功换体
-            if forward:
-                # 如果是前向模式, 则说明换体成功, 直接退出
-                break
-            # 如果是非前向模式, 则说明至少换过一次体力
-            if auto.find_element(lunacy_asset):
-                # 如果仍然可见, 则说明换体失败, 继续尝试
-                continue
 
-        time += 1
-    auto.click_element("enkephalin/enkephalin_cancel_assets.png")
-    sleep(1)
-    make_enkephalin_module(skip=False)
+    waited_for_timing = False
+    for index, price in enumerate(_PRICES[:times]):
+        if auto.take_screenshot() is None:
+            log.error("狂气换体时截图失败")
+            return False
+        if not auto.find_element(_price_asset(price)):
+            continue
+        if cfg.Dr_Grandet_mode and not waited_for_timing:
+            while get_the_timing() is False:
+                sleep(2)
+            waited_for_timing = True
+        if not _click_exchange_confirm(_price_asset(price)):
+            log.error(f"{price} 狂气档：确认按钮未就绪，未提交购买")
+            return False
+        sleep(1)
+        following = _PRICES[index + 1] if index + 1 < len(_PRICES) else None
+        if retry() is False or not _wait_for_lunacy_purchase(price, following):
+            log.error(f"{price} 狂气档：确认后未验证到档位更新，停止后续购买")
+            return False
+        log.info(f"{price} 狂气档：已观察到档位更新")
+
+    if not _click_exchange_button(_CANCEL):
+        if not auto.find_element("home/enkephalin_box_assets"):
+            log.error("无法关闭狂气换体面板")
+            return False
+    sleep(0.5)
+    return make_enkephalin_module(skip=False)

@@ -297,7 +297,8 @@ def Daily_task_wrapper(get_reward=None):
 def Buy_enkephalin():
     times = cfg.set_lunacy_to_enkephalin
     back_init_menu()
-    lunacy_to_enkephalin(times=times)
+    if lunacy_to_enkephalin(times=times) is False:
+        raise cannotOperateGameError("狂气换体未完成，请查看日志")
 
 
 def Mirror_task():

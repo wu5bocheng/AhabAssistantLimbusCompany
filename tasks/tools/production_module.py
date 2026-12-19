@@ -88,9 +88,17 @@ class ProductionWork(QThread):
                     log.warning("自动换饼返回主界面失败，准备重新初始化后重试")
                     self.msleep(1000)
                     continue
-                make_enkephalin_module(cancel=False, skip=False)
-                while not auto.find_element("enkephalin/lunacy_assets.png", take_screenshot=True):
-                    auto.click_element("enkephalin/use_lunacy_assets.png")
+                if make_enkephalin_module(cancel=False, skip=False) is False:
+                    self._sleep_with_stop_check(30)
+                    continue
+                for _ in range(3):
+                    if auto.find_element("enkephalin/lunacy_assets.png", take_screenshot=True):
+                        break
+                    auto.click_element("enkephalin/use_lunacy_assets.png", offset=False)
+                else:
+                    log.warning("无法打开狂气面板读取体力，稍后再试")
+                    self._sleep_with_stop_check(30)
+                    continue
                 current_enkephalin = get_current_enkephalin()
                 if current_enkephalin is None:
                     log.warning("无法识别当前体力，跳过本次循环")
