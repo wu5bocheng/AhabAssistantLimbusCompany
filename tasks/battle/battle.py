@@ -47,6 +47,10 @@ class Battle:
         self.is_tool = is_tool
         """是否由小工具初始化"""
 
+    def reached_defeat_limit(self, defense_for_solo_state: DefenseForSoloState | None) -> bool:
+        """小指良单通全灭一次即重开，防御回合耗尽后仍按单通处理。"""
+        return self.fail_times >= (1 if defense_for_solo_state is not None else 5)
+
     @staticmethod
     def to_battle():
         loop_count = 15
@@ -85,6 +89,35 @@ class Battle:
                 return False
             if click:
                 break
+
+    @staticmethod
+    def wait_battle_start(on_battle_start: Callable[[], None]) -> bool:
+        """点击进战后等待战斗或结算，超时后交回调用方。"""
+        BATTLE_START_IDLE_TIMEOUT = 5.0
+        BATTLE_START_TOTAL_TIMEOUT = 20.0
+
+        started = last_progress = time.monotonic()
+        while True:
+            if auto.take_screenshot() is None:
+                continue
+
+            now = time.monotonic()
+            if now - last_progress >= BATTLE_START_IDLE_TIMEOUT or now - started >= BATTLE_START_TOTAL_TIMEOUT:
+                return False
+
+            if (
+                auto.find_element("battle/more_information_assets.png")
+                or auto.find_element("battle/in_mirror_assets.png")
+                or auto.find_element("battle/turn_assets.png")
+                or (auto.find_element("battle/win_rate_card.png") and auto.find_element("battle/gear_right.png"))
+            ):
+                on_battle_start()
+                return True
+            if auto.click_element("battle/battle_finish_confirm_assets.png"):
+                return True
+            if auto.find_element("base/waiting_assets.png") or auto.find_element("base/waiting_2_assets.png"):
+                last_progress = now
+            sleep(0.5)
 
     @staticmethod
     def _update_wait_time(time: float = None, fail_flag: bool = False, total_count: int = 1):
@@ -234,9 +267,7 @@ class Battle:
                 defense_for_solo_state=defense_for_solo_state,
                 defense_for_solo_used_this_turn=defense_for_solo_used_this_turn,
             )
-            defense_for_solo_used_this_turn = (
-                defense_for_solo_used_this_turn or limited_defense_succeeded
-            )
+            defense_for_solo_used_this_turn = defense_for_solo_used_this_turn or limited_defense_succeeded
 
         self.fail_times = 0
         while self.running:
@@ -287,7 +318,7 @@ class Battle:
                 dead_select = auto.find_element("battle/dead_all.png", find_type="image_with_multiple_targets")
                 if len(dead_select) == 3:
                     dead_select = sorted(dead_select, key=lambda y: y[1])
-                    auto.mouse_click(dead_select[1][0], dead_select[1][1])
+                    auto.mouse_click(dead_select[1][0] * 1.1, dead_select[1][1])
                 else:
                     confirm_button = auto.find_element("battle/dead_all_confirm_assets.png")
                     try:
@@ -304,7 +335,7 @@ class Battle:
                 start_time = time.time()
                 self.fail_times += 1
                 defense_for_solo_used_this_turn = False
-                if self.fail_times >= 5:
+                if self.reached_defeat_limit(defense_for_solo_state):
                     return False
                 continue
 
@@ -490,7 +521,7 @@ class Battle:
                 sleep(0.15)
 
             # 战斗结束，进入结算页面
-            if auto.click_element("battle/battle_finish_confirm_assets.png", click=False) or auto.find_element(
+            if auto.find_element("battle/battle_finish_confirm_assets.png") or auto.find_element(
                 "mirror/claim_reward/battle_statistics_assets.png"
             ):
                 sleep(1)
@@ -628,9 +659,7 @@ class Battle:
             skill_3_matches = []
             for sin_color in sins.values():
                 skill_3_matches.extend(find_skill3(sc, sin_color))
-            skill_3_indexes = {
-                round(match[0] / (145 * scale)) for match in skill_3_matches
-            }
+            skill_3_indexes = {round(match[0] / (145 * scale)) for match in skill_3_matches}
             lower_row_indexes = Battle._get_lower_row_skill_indexes(
                 skill_3_indexes,
                 skill_nums,
@@ -745,7 +774,6 @@ class Battle:
                 sleep(cfg.mouse_action_interval if cfg.simulator else cfg.mouse_action_interval / 1.5)
             skills = [(x, y - 150 * scale) for x, y in slots]
             for attempt in range(retry_times):
-                round_started = time.perf_counter()
                 targets = []  # 仅在本轮复用，不跨重试或游戏回合保留坐标。
                 # 第一轮也先取消残留选中、复位镜头，不等整轮失败后才准备。
                 auto.mouse_click_blank()

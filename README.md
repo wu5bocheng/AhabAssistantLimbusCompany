@@ -82,6 +82,15 @@
 
 ### Linux 支持
 
+本 fork 的 `linux` 分支以 [AALC 上游 main](https://github.com/KIYI671/AhabAssistantLimbusCompany/tree/main) 为基础，保留 Linux 桌面、换体和选队修复。从源码运行：
+
+```bash
+git clone --branch linux https://github.com/wu5bocheng/AhabAssistantLimbusCompany.git
+cd AhabAssistantLimbusCompany
+uv sync --frozen
+uv run main.py
+```
+
 Linux（x86_64）可从源码运行或本地构建。本机游戏模式通过 Steam/Proton 运行 Limbus Company，支持 **X11 桌面会话**和提供 XWayland 的 **KDE Plasma Wayland 会话**。窗口定位和截图使用 X11/XWayland；Wayland 的鼠标、滚轮和键盘统一使用经过系统授权的 RemoteDesktop portal。
 
 - Wayland 需安装 `xdg-desktop-portal`、`xdg-desktop-portal-kde` 和 `xorg-xwayland`（包名可能随发行版不同），再用 `uv sync` 安装 Python 依赖。
@@ -90,11 +99,11 @@ Linux（x86_64）可从源码运行或本地构建。本机游戏模式通过 St
 - X11/XWayland 截图优先通过 MIT-SHM 读取游戏窗口；扩展不可用或共享内存挂载被拒绝时，自动改用普通 X11 窗口读取。两条路径使用相同的 Wine 客户区裁剪。
 - KDE Wayland 支持按显示器逻辑尺寸换算分数缩放和多屏坐标；分辨率或缩放改变后，请重启并重新授权。游戏必须位于已授权屏幕内，且使用 XWayland 窗口；原生 Wine Wayland 窗口暂不支持定位和截图。
 - Wayland 全局快捷键使用 pynput/XWayland，可能受桌面权限限制；可通过 AALC 界面的暂停、停止按钮操作。窗口截图失败时不会回退到 XWayland 根窗口。
-- 输入统一使用前台模式，请保持游戏窗口可见；“后台点击/窗口移动点击”、窗口透明和鼠标穿透在 Linux 下不可用。
+- X11 可在设置中开启实验性的后台模式；Wayland 仍需保持游戏窗口可见并授权前台输入。选队时，游戏在前台会优先用滚轮，队伍可见时按名称可以直接选择。
 - 模拟器模式使用 ADB（如 Waydroid 或远程 Android 设备），尚需实际游戏流程验证；Windows 专属的 MuMu IPC 会回退到通用 ADB 通道。
 - Python 依赖通过 `uv sync` 安装；模拟器模式还需系统提供 `adb`（如 `android-tools` 包）。
 - 桌面通知使用 `notify-send`，防休眠使用 `systemd-inhibit`；每日定时任务使用 systemd 用户定时器，登录自启动使用 XDG autostart。
-- Linux 目前跳过软件自动更新；使用源码或本地构建的用户需手动同步版本。图片资源同步仍可使用。
+- Linux 源码通过 Git 更新，可在本地 `linux` 分支运行 `git pull --ff-only`。图片资源同步仍可使用。
 
 如果需要在非支持的平台上运行AALC请参考**源码运行**和**构建指南**章节进行操作。也欢迎作为开发者提交PR进行多平台适配。
 
@@ -198,7 +207,7 @@ AALC的项目离不开以下开源项目的帮助
 | 三月七小助手  | [March7thAssistant](https://github.com/moesnow/March7thAssistant)                 | 从大佬这里学到了挺多                                |
 | BAAS    | [blue_archive_auto_script](https://github.com/pur1fying/blue_archive_auto_script) | 从大佬这里学习了模拟器相关代码                           |
 
-[ChineseFont.ttf](./assets/app/fonts/ChineseFont.ttf)文件来源于[更纱黑体](https://github.com/be5invis/Sarasa-Gothic)，该部分代码遵循 **SIL Open Font License** 许可证。
+[ChineseFont.ttf](./assets/app/fonts/ChineseFont.ttf)文件裁剪自[更纱黑体](https://github.com/be5invis/Sarasa-Gothic)（Sarasa Gothic SC Bold），遵循 **SIL Open Font License 1.1** 许可证（见 [OFL.txt](./assets/app/fonts/OFL.txt)）。
 
 ### 统一致谢
 

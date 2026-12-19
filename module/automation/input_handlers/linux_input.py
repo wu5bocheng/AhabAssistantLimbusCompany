@@ -49,7 +49,7 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
             if not screen.handle.supports_offscreen_capture():
                 raise RuntimeError("X11 后台模式需要 XComposite；当前 X 服务器不支持")
         else:
-            self.backend
+            _ = self.backend
 
     @staticmethod
     def _window_is_ready() -> bool:

@@ -1,0 +1,33 @@
+name: Linux checks
+
+on:
+  push:
+    branches: [linux]
+  pull_request:
+    branches: [linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+      - name: Install virtual desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 libxcb-cursor0
+      - name: Install project dependencies
+        run: uv sync --frozen
+      - name: Lint source
+        run: uv run --frozen python scripts/check_ruff.py
+      - name: Test Linux desktop and shared code
+        run: xvfb-run -a uv run --frozen pytest -q

@@ -21,12 +21,6 @@ from utils.singletonmeta import SingletonMeta
 from .config_typing import ConfigModel, TeamSetting
 
 
-def _file_birth_time(path) -> float:
-    """获取文件创建时间；Linux 无 st_birthtime 时退回修改时间"""
-    stat = path.stat()
-    return getattr(stat, "st_birthtime", stat.st_mtime)
-
-
 class Config(metaclass=SingletonMeta):
     def __init__(self, version_path, example_path, config_path, backup_path: str = "config_backup"):
         self.yaml = YAML()
@@ -216,6 +210,12 @@ class Config(metaclass=SingletonMeta):
         except FileNotFoundError:
             sys.exit("默认配置文件未找到")
 
+    @staticmethod
+    def _get_backup_time(file: Path) -> float:
+        """优先使用备份文件的创建时间，系统不提供时使用内容修改时间。"""
+        stat = file.stat()
+        return getattr(stat, "st_birthtime", stat.st_mtime)
+
     def _load_config(self, path: str | Path | None = None) -> None:
         """加载用户配置文件，如未找到则保存默认配置"""
         if isinstance(path, str):
@@ -226,7 +226,7 @@ class Config(metaclass=SingletonMeta):
                 if self.backup_path.exists():
                     backup_files = [f for f in self.backup_path.iterdir() if f.is_file() and f.suffix == ".yaml"]
                     if backup_files:
-                        backup_files.sort(key=lambda f: _file_birth_time(f), reverse=True)
+                        backup_files.sort(key=self._get_backup_time, reverse=True)
                         log.info("配置文件不存在，存在备份配置，尝试从备份文件恢复配置")
                         self._load_config(backup_files[0])
                         return
@@ -241,7 +241,7 @@ class Config(metaclass=SingletonMeta):
                     else:
                         backup_files = []
                     if backup_files:
-                        backup_files.sort(key=lambda f: _file_birth_time(f), reverse=True)
+                        backup_files.sort(key=self._get_backup_time, reverse=True)
                         with open(backup_files[0], "r", encoding="utf-8") as backup_file:
                             loaded_config = self.yaml.load(backup_file) or {}
                         if loaded_config:
@@ -274,7 +274,7 @@ class Config(metaclass=SingletonMeta):
             if self.backup_path.exists():
                 backup_files = [f for f in self.backup_path.iterdir() if f.is_file() and f.suffix == ".yaml"]
                 if backup_files:
-                    backup_files.sort(key=lambda f: _file_birth_time(f), reverse=True)
+                    backup_files.sort(key=self._get_backup_time, reverse=True)
                     log.info("配置文件不存在，尝试从备份文件恢复配置")
                     self._load_config(backup_files[0])
                     return
@@ -287,7 +287,7 @@ class Config(metaclass=SingletonMeta):
                     if not backup_files:
                         log.error("备份目录下没有可用的备份文件，无法恢复配置")
                         raise
-                    backup_files.sort(key=lambda f: _file_birth_time(f), reverse=True)
+                    backup_files.sort(key=self._get_backup_time, reverse=True)
                     for i, backup_file in enumerate(backup_files):
                         try:
                             self._load_config(backup_file)
@@ -315,7 +315,7 @@ class Config(metaclass=SingletonMeta):
                     if not backup_files:
                         log.error("备份目录下没有可用的备份文件，无法恢复配置")
                         raise
-                    backup_files.sort(key=lambda f: _file_birth_time(f), reverse=True)
+                    backup_files.sort(key=self._get_backup_time, reverse=True)
                     for i, backup_file in enumerate(backup_files):
                         try:
                             self._load_config(backup_file)
@@ -480,13 +480,14 @@ class Config(metaclass=SingletonMeta):
         self._sync_legacy_team_state(self._normalize_team_queue(queue))
         self.save()
 
-    def set_value(self, key: str, value: Any, *, config_obj: Optional[BaseModel | dict] = None) -> None:
+    def set_value(self, key: str, value: Any, *, config_obj: Optional[BaseModel | dict] = None) -> bool:
         """设置配置项的值并延迟保存"""
         with self._lock:
             self.unsaved_set_value(key, value, config_obj=config_obj, stacklevel=3)
 
             # 安排一次延迟保存
             self._schedule_save()
+        return True
 
     def _schedule_save(self) -> None:
         """在时间窗口内合并多次修改，只触发一次写盘。"""
@@ -605,16 +606,16 @@ class Config(metaclass=SingletonMeta):
         now_time = localtime(time())
         files = [f for f in self.backup_path.iterdir() if f.is_file() and f.suffix == ".yaml"]
         if files:
-            files.sort(key=lambda f: _file_birth_time(f))
+            files.sort(key=self._get_backup_time)
             # 确保上次保存的文件日期不同于今天，避免重复备份
-            latest_time = localtime(_file_birth_time(files[-1]))
+            latest_time = localtime(self._get_backup_time(files[-1]))
             if latest_time.tm_mday != now_time.tm_mday:
                 backup_file = self.backup_path / f"config_{strftime('%Y%m%d_%H%M%S', now_time)}.yaml"
                 with open(backup_file, "w", encoding="utf-8") as f:
                     self.yaml.dump(self.config.model_dump(), f)
             # 删除旧备份文件，保留最近的10个
             files = [f for f in self.backup_path.iterdir() if f.is_file() and f.suffix == ".yaml"]
-            files.sort(key=lambda f: _file_birth_time(f))
+            files.sort(key=self._get_backup_time)
             while len(files) > 10:
                 try:
                     files[0].unlink()

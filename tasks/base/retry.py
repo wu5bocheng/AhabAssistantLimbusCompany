@@ -7,7 +7,7 @@ from module.automation import auto
 from module.config import cfg
 from module.game_and_screen import screen
 from module.logger import log
-from module.platform_compat import IS_WINDOWS, kill_pid
+from module.platform_compat import IS_WINDOWS, kill_pid, kill_process_by_name
 from utils.utils import check_game_running
 
 _last_title_screen_tap_time = 0.0
@@ -72,6 +72,61 @@ def click_title_screen_safely() -> None:
     auto.mouse_click(int(width * x_ratio), int(height * y_ratio))
 
 
+def _game_processes():
+    """遍历名字含 cfg.game_process_name 的进程（与下面的退出等待同一判据）。"""
+    target = cfg.game_process_name.strip().lower()
+    if not target:
+        return
+    for proc in psutil.process_iter(["name"]):
+        try:
+            proc_name = (proc.info["name"] or "").lower()
+            # Wine's Linux comm can truncate LimbusCompany.exe to 15 characters.
+            truncated = not IS_WINDOWS and target.endswith(".exe") and proc_name == target[:15]
+            if target in proc_name or truncated:
+                yield proc
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+
+def _alive_game_processes(procs):
+    """过滤掉已退出/僵尸的进程对象（psutil 的状态查询本身也会抛异常）。"""
+    alive = []
+    for proc in procs:
+        try:
+            if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
+                alive.append(proc)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return alive
+
+
+def _terminate_game_processes(grace: float = 10.0) -> int:
+    """非 Windows 平台的结束游戏：先 SIGTERM，宽限期内没退出再 SIGKILL。
+
+    返回被处理的进程数（0 = 本来就没在跑，属正常情况）。
+    """
+    procs = list(_game_processes())
+    if not procs:
+        return 0
+    for proc in procs:
+        try:
+            proc.terminate()
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    deadline = time.time() + grace
+    while time.time() < deadline and _alive_game_processes(procs):
+        sleep(1)
+    lingering = _alive_game_processes(procs)
+    for proc in lingering:
+        try:
+            proc.kill()
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    if lingering:
+        log.warning(f"游戏进程未在 {grace:.0f}s 内退出，已强制结束 {len(lingering)} 个")
+    return len(procs)
+
+
 def kill_game():
     """关闭游戏"""
     if cfg.simulator:
@@ -96,26 +151,15 @@ def kill_game():
     pid = getattr(screen.handle, "pid", 0)
     if pid:
         kill_pid(pid)
-    else:
-        from module.platform_compat import kill_process_by_name
-
+    elif IS_WINDOWS:
         kill_process_by_name(cfg.game_process_name)
+    else:
+        _terminate_game_processes()
     sleep(10)
     wait_start = time.time()
     while True:
-        game_running = False
-        for proc in psutil.process_iter(["name"]):
-            try:
-                # 获取进程的可执行文件名（如 "notepad.exe"）
-                proc_name = proc.info["name"]
-                # 仅当遍历后找不到任何游戏进程时，才认为游戏已退出
-                if proc_name and cfg.game_process_name.lower() in proc_name.lower():
-                    game_running = True
-                    break
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                # 忽略已终止、无权限或僵尸进程
-                continue
-        if not game_running:
+        # 仅当遍历后找不到任何游戏进程时，才认为游戏已退出
+        if not list(_game_processes()):
             break
         if time.time() - wait_start > 30:
             log.warning("等待游戏进程退出超时(30s)，继续后续流程")

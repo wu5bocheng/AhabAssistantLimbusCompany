@@ -122,7 +122,7 @@ class Automation(metaclass=SingletonMeta):
 
         methods = inspect.getmembers(AbstractInput, predicate=inspect.isfunction)
         for name, method in methods:
-            if name.startswith("mouse_") or name.startswith("key_") or name.startswith("input_"):
+            if name.startswith(("mouse_", "key_", "input_")):
                 method = self._run_business_interaction(name)
                 setattr(self, name, method)
         self.memory_protection = cfg.memory_protection
@@ -244,11 +244,10 @@ class Automation(metaclass=SingletonMeta):
         dy=0,
         model=None,
         my_crop=None,
-        click=True,
         drag_time=None,
         interval=0.5,
-    ):
-        """查找并点击屏幕上的元素"""
+    ) -> bool:
+        """查找元素并执行鼠标操作，未找到时返回 False。"""
         if model is None:
             model = self.model
         coordinates = self.find_element(
@@ -261,21 +260,19 @@ class Automation(metaclass=SingletonMeta):
             my_crop=my_crop,
             additional_stack=1,
         )
-        if coordinates:
-            if click:
-                return self.mouse_action_with_pos(
-                    coordinates,
-                    offset,
-                    action,
-                    times,
-                    drag_time,
-                    dx,
-                    dy,
-                    find_type,
-                    interval,
-                )
-            return coordinates
-        return False
+        if not coordinates:
+            return False
+        return self.mouse_action_with_pos(
+            coordinates,
+            offset,
+            action,
+            times,
+            drag_time,
+            dx,
+            dy,
+            find_type,
+            interval,
+        )
 
     def calculate_click_position(self, coordinates, offset=True):
         """
@@ -367,16 +364,18 @@ class Automation(metaclass=SingletonMeta):
 
         return True
 
-    def take_screenshot(self, gray: bool = True) -> Image | None:
+    def take_screenshot(self, gray: bool = True, *, interval: float | None = None) -> Image | None:
         """
         截取当前屏幕并返回图像对象。
         Args:
             gray (bool): 是否将图像转换为灰度图，默认为True。
+            interval: 本次调用的截图间隔下限（秒）；None 沿用全局配置或 0.85 秒兜底，不修改全局配置。
+                实际间隔还受锁等待和截图耗时影响，不保证固定截图周期。
         Returns:
-            Image: 截取当前屏幕的图像对象
+            Image | None: 成功时返回截图，底层截图未取得有效图像时返回 None。
         """
         start_time = time.time()
-        screenshot_interval_time = cfg.screenshot_interval if cfg.screenshot_interval else 0.85
+        screenshot_interval_time = interval if interval is not None else (cfg.screenshot_interval or 0.85)
         while True:
             try:
                 if time.time() - self.last_screenshot_time < screenshot_interval_time:

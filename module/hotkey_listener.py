@@ -65,9 +65,9 @@ class ExactGlobalHotKeys(keyboard.Listener if keyboard is not None else _Unavail
         self._pressed_keys: set[keyboard.Key | keyboard.KeyCode] = set()
         self._hotkeys = [_ExactHotKey(keyboard.HotKey.parse(hotkey), callback) for hotkey, callback in hotkeys.items()]
         super().__init__(
+            *args,
             on_press=self._on_press,
             on_release=self._on_release,
-            *args,
             **kwargs,
         )
         self.daemon = True

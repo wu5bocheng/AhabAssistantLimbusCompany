@@ -145,7 +145,7 @@ def _get_linux_key() -> bytes:
         with open(_KEY_FILE, "rb") as file:
             key = file.read().strip()
         if not key:
-            raise ValueError("Linux 本地密钥文件为空")
+            raise ValueError("Linux 本地密钥文件为空") from None
         return key
     key = base64.b64encode(os.urandom(32))
     with os.fdopen(fd, "wb") as file:
