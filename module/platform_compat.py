@@ -102,7 +102,9 @@ def open_uri(uri: str) -> None:
         subprocess.Popen(["open", uri], env=_external_process_environment())  # noqa: S603
         return
     commands = []
-    steam = shutil.which("steam")
+    # On Debian and Ubuntu, a systemd or desktop session may omit /usr/games.
+    search_path = os.pathsep.join((os.environ.get("PATH", os.defpath), "/usr/games"))
+    steam = shutil.which("steam", path=search_path)
     if steam:
         commands.append([steam, uri])
     if shutil.which("flatpak"):

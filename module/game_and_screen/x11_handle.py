@@ -366,6 +366,16 @@ class X11Handle(Handle):
 
     @property
     @_serialized
+    def is_viewable(self) -> bool:
+        if self.hwnd == 0:
+            return False
+        try:
+            return self._window_obj().get_attributes().map_state == X.IsViewable
+        except (XError, ConnectionClosedError):
+            return False
+
+    @property
+    @_serialized
     def isActive(self) -> bool:
         """判断窗口是否为活动窗口"""
         if self.hwnd == 0:

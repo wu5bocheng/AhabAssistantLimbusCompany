@@ -123,6 +123,8 @@ class ScreenShot:
     def _linux_window_is_ready() -> bool:
         """判断 Linux 下游戏窗口是否已有可用的客户区。"""
         try:
+            if not screen.handle.is_viewable:
+                return False
             left, top, right, bottom = screen.handle.rect(True)
         except Exception as e:
             log.debug(f"读取 Linux 游戏窗口区域失败，等待窗口就绪: {e}")
@@ -163,7 +165,8 @@ class ScreenShot:
         if width <= 0 or height <= 0:
             raise ValueError(f"无效的显示器区域: {monitor}")
 
-        with mss.mss() as sct:
+        # Failed XCB visual probing can leave an open connection on Xvnc.
+        with mss.MSS(backend="xlib") as sct:
             raw = sct.grab({"left": left, "top": top, "width": width, "height": height})
             image = Image.frombytes("RGB", raw.size, raw.rgb)
 
