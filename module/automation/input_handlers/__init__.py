@@ -95,6 +95,10 @@ class AbstractInput:
         """滚动编队列表；适配器可覆盖以规避队伍拖拽判定。"""
         self.mouse_swipe_for_scroll(x, y, duration, dx, dy, move_back)
 
+    def mouse_wheel_for_team_scroll(self, x, y, direction) -> bool:
+        """Try a real wheel event when this backend can safely target the list."""
+        return False
+
     def mouse_drag_down(self, x, y, reverse=1, move_back=True) -> None:
         """鼠标从指定位置向下拖动
 

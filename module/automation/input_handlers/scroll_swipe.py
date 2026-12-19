@@ -44,9 +44,14 @@ def build_windows_scroll_swipe_plan(
     dx=0,
     dy=0,
     duration=0.3,
+    *,
+    escape_distance=30,
+    escape_duration=0.01,
 ):
     """为 Windows 滚动追加低速尾段，并返回松手前等待时间。"""
-    plan = build_scroll_swipe_plan(x, y, dx, dy, duration)
+    plan = build_scroll_swipe_plan(
+        x, y, dx, dy, duration, escape_distance=escape_distance, escape_duration=escape_duration
+    )
     if len(plan) <= 1:
         return plan, 0
 

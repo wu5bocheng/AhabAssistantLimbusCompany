@@ -1127,7 +1127,7 @@ class Mirror:
                 return False
             if auto.click_element("mirror/road_to_mir/level_confirm_assets.png"):
                 continue
-            if auto.click_element("mirror/road_to_mir/select_team_confirm_assets.png"):
+            if auto.click_element("mirror/road_to_mir/select_team_confirm_assets.png", offset=False):
                 sleep(0.5)
                 loop_count -= 1
                 continue

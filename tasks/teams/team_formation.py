@@ -5,6 +5,9 @@ from module.automation import auto
 from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
+from module.platform_compat import IS_WINDOWS
+
+from .team_list import SteamTeamList
 
 WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE = 400
 NAMED_TEAM_PAGE_SWIPE_DISTANCE = 385
@@ -124,11 +127,15 @@ def select_battle_team(num):
     while auto.take_screenshot() is None:
         continue
     if auto.find_element("home/first_prompt_assets.png", model="clam", threshold=0.9):
-        if back_button := auto.click_element("home/back_assets.png", model="normal"):
-            auto.mouse_click(back_button[0], back_button[1])
-        elif back_button := auto.click_element("home/back2_assets.png", model="normal"):
-            auto.mouse_click(back_button[0], back_button[1])
+        if not auto.click_element("home/back_assets.png", model="normal", offset=False):
+            auto.click_element("home/back2_assets.png", model="normal", offset=False)
     if identify_position := auto.find_element("teams/identify_assets.png", take_screenshot=True):
+        if not IS_WINDOWS and not cfg.simulator:
+            if SteamTeamList(auto, identify_position, scale).select(num, cfg.select_team_by_order):
+                log.info(f"已从选中标题验证队伍 # {num}")
+                return True
+            log.warning(f"无法验证队伍 # {num}，不确认编队")
+            return False
         position = [identify_position[0] - 2150 * scale, identify_position[1] + 215 * scale]
         auto.mouse_click(1, 1)
         my_position[0] += position[0]

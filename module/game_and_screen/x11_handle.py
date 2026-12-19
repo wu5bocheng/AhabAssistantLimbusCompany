@@ -377,6 +377,27 @@ class X11Handle(Handle):
             return False
 
     @_serialized
+    def accepts_desktop_pointer_at(self, x: int, y: int) -> bool:
+        """Use a physical wheel only when this point is in the active game."""
+        if not self.isActive:
+            return False
+        try:
+            left, top, right, bottom = self.rect(client=True)
+            if not (left <= x < right and top <= y < bottom):
+                return False
+            root = self._root
+            if root.query_pointer().mask & (X.Button1Mask | X.Button2Mask | X.Button3Mask):
+                return False
+            hit = root.translate_coords(root, x, y).child
+            window = self._window_obj()
+            # Xfwm reparents the client into a window-decoration frame.
+            while (parent := window.query_tree().parent).id != root.id:
+                window = parent
+            return getattr(hit, "id", None) == window.id
+        except Exception:
+            return False
+
+    @_serialized
     def send_window_input(self, events, x: int, y: int, *, keysym: int = 0) -> bool:
         """Send core X events to the game XID, without moving the desktop pointer or focus."""
         try:

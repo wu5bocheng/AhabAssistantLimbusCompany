@@ -98,26 +98,27 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
         self.wait_pause()
         return True
 
-    def _drag_path(self, plan, settle_duration=0, move_back=True) -> None:
+    def _drag_path(self, plan, settle_duration=0, move_back=True) -> bool:
         """移到起点后再按下；途中失败也释放已按下的按钮。"""
         if not self._window_is_ready() or not plan:
-            return
+            return False
         previous = self.get_mouse_position() if move_back else None
         backend = self.backend
         if backend.moveTo(*plan[0][0]) is False:
-            return
+            return False
         try:
             if backend.mouseDown() is False:
-                return
+                return False
             for point, duration in plan[1:]:
                 if backend.moveTo(*point, duration=duration) is False:
-                    return
+                    return False
             if settle_duration:
                 time.sleep(settle_duration)
         finally:
-            backend.mouseUp()
+            released = backend.mouseUp() is not False
         if previous is not None:
             self.mouse_move(previous)
+        return released
 
     def mouse_drag_down(self, x, y, reverse=1, move_back=True) -> None:
         distance = int(300 * cfg.set_win_size / 1080 * reverse)
@@ -137,6 +138,40 @@ class LinuxInput(AbstractInput, metaclass=SingletonMeta):
         raw_plan, settle_duration = build_windows_scroll_swipe_plan(x, y, dx, dy, duration)
         plan = [(self.pos_offset(*point), move_duration) for point, move_duration in raw_plan]
         self._drag_path(plan, settle_duration=settle_duration, move_back=move_back)
+
+    def mouse_swipe_for_team_scroll(self, x, y, duration=0.3, dx=0, dy=0, move_back=True) -> bool:
+        # Exit the team's long-press area immediately, then brake before release.
+        raw_plan, settle_duration = build_windows_scroll_swipe_plan(
+            x, y, dx, dy, duration,
+            escape_distance=60 * cfg.set_win_size / 1080,
+            escape_duration=0,
+        )
+        plan = [(self.pos_offset(*point), t) for point, t in raw_plan]
+        return self._drag_path(plan, settle_duration=settle_duration, move_back=move_back)
+
+    def mouse_wheel_for_team_scroll(self, x, y, direction) -> bool:
+        if pyautogui is None or is_wayland_session() or not self._window_is_ready() or not direction:
+            return False
+        target = tuple(map(int, self.pos_offset(x, y)))
+        if not screen.handle.accepts_desktop_pointer_at(*target):
+            return False
+        previous = tuple(pyautogui.position())
+        sent = False
+        try:
+            pyautogui.moveTo(*target, _pause=False)
+            for _ in range(abs(direction)):
+                if (
+                    tuple(pyautogui.position()) != target
+                    or not screen.handle.accepts_desktop_pointer_at(*target)
+                ):
+                    break
+                pyautogui.scroll(1 if direction > 0 else -1, _pause=False)
+                sent = True
+                time.sleep(0.07)
+        finally:
+            if tuple(pyautogui.position()) == target:
+                pyautogui.moveTo(*previous, _pause=False)
+        return sent
 
     def mouse_scroll(self, direction: int = -3) -> bool:
         if not self._window_is_ready():

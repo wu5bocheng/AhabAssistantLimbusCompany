@@ -54,7 +54,8 @@ def onetime_EXP_process(combat_count: int = 1):
     else:
         team = cfg.daily_teams
     EXP_luxcavation(combat_count)
-    select_battle_team(team)
+    if not select_battle_team(team):
+        raise unableToFindTeamError(f"无法验证经验本队伍 # {team}")
     if battle.to_battle() is False:
         return False
     battle.fight(combat_count=combat_count)
@@ -70,7 +71,8 @@ def onetime_thread_process(combat_count: int = 1):
     else:
         team = cfg.daily_teams
     thread_luxcavation(combat_count)
-    select_battle_team(team)
+    if not select_battle_team(team):
+        raise unableToFindTeamError(f"无法验证纽本队伍 # {team}")
     if battle.to_battle() is False:
         return False
     battle.fight(combat_count=combat_count)

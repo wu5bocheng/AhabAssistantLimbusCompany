@@ -112,12 +112,13 @@ def test_linux_init_game_does_not_start_steam_twice(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("gate_changed", [False, True])
-def test_linux_team_scroll_uses_input_gate_and_existing_swipe(monkeypatch, gate_changed) -> None:
+def test_linux_team_scroll_uses_input_gate_and_escapes_long_press(monkeypatch, gate_changed) -> None:
     handler = object.__new__(linux_input.LinuxInput)
     drag = Mock()
     monkeypatch.setattr(handler, "pos_offset", lambda x, y: (x + 100, y + 200))
     monkeypatch.setattr(handler, "_drag_path", drag)
     monkeypatch.setattr(linux_input, "LinuxInput", lambda: handler)
+    monkeypatch.setattr(linux_input, "cfg", SimpleNamespace(set_win_size=720))
     monkeypatch.setattr(automation_module, "IS_WINDOWS", False)
     monkeypatch.setattr(
         automation_module,
@@ -139,5 +140,6 @@ def test_linux_team_scroll_uses_input_gate_and_existing_swipe(monkeypatch, gate_
     drag.assert_called_once()
     plan = drag.call_args.args[0]
     assert plan[0][0] == (110, 220)
+    assert plan[1] == ((110, 180), 0)
     assert plan[-1][0] == (110, -180)
     assert drag.call_args.kwargs["move_back"] is False
