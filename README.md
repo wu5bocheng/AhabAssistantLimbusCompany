@@ -101,7 +101,7 @@ Linux（x86_64）可从源码运行或本地构建。本机游戏模式通过 St
 - Wayland 全局快捷键使用 pynput/XWayland，可能受桌面权限限制；可通过 AALC 界面的暂停、停止按钮操作。窗口截图失败时不会回退到 XWayland 根窗口。
 - X11 可在设置中开启实验性的后台模式；Wayland 仍需保持游戏窗口可见并授权前台输入。选队时，游戏在前台会优先用滚轮，队伍可见时按名称可以直接选择。
 - 模拟器模式使用 ADB（如 Waydroid 或远程 Android 设备），尚需实际游戏流程验证；Windows 专属的 MuMu IPC 会回退到通用 ADB 通道。
-- Python 依赖通过 `uv sync` 安装；模拟器模式还需系统提供 `adb`（如 `android-tools` 包）。
+- Python 依赖请使用 `uv sync` 安装：它会排除与 `python-xlib` 文件冲突的旧版 `python3-xlib`。如果旧环境装过两者，更新后执行一次 `uv sync --frozen --reinstall-package python-xlib`。模拟器模式还需系统提供 `adb`（如 `android-tools` 包）。
 - 桌面通知使用 `notify-send`，防休眠使用 `systemd-inhibit`；每日定时任务使用 systemd 用户定时器，登录自启动使用 XDG autostart。
 - Linux 源码通过 Git 更新，可在本地 `linux` 分支运行 `git pull --ff-only`。图片资源同步仍可使用。
 
@@ -257,7 +257,7 @@ uv run main.py
 git pull
 ```
 
-### 使用 pip (不包含dev工具)
+### 使用 pip（仅 Windows，不包含开发工具）
 
 ```ps1
 # 克隆仓库

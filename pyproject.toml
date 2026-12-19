@@ -57,7 +57,11 @@ Issues = "https://github.com/KIYI671/AhabAssistantLimbusCompany/issues"
 
 [tool.uv]
 managed = true
-override-dependencies = ["opencv-python; python_version < '0'"]
+override-dependencies = [
+    "opencv-python; python_version < '0'",
+    # PyAutoGUI and MouseInfo require an older fork that overwrites the same Xlib modules.
+    "python3-xlib; python_version < '0'",
+]
 
 # used by `pyside6-project lupdate`
 [tool.pyside6-project]
