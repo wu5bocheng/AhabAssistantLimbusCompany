@@ -31,3 +31,33 @@ jobs:
         run: uv run --frozen python scripts/check_ruff.py
       - name: Test Linux desktop and shared code
         run: xvfb-run -a sh -c 'export AALC_TEST_X11_DISPLAY="$DISPLAY"; exec uv run --frozen pytest -q'
+
+  promote:
+    name: Mark tested Linux revision
+    if: github.repository == 'wu5bocheng/AhabAssistantLimbusCompany' && github.event_name == 'push' && github.ref == 'refs/heads/linux'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    concurrency:
+      group: promote-tested-linux
+    steps:
+      - name: Advance deploy/linux
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/git"
+          latest="$(gh api "$api/ref/heads/linux" --jq .object.sha)"
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "A newer push is being tested; leave the deployment branch unchanged."
+            exit 0
+          fi
+          if gh api "$api/ref/heads/deploy/linux" --silent 2>/dev/null; then
+            gh api --method PATCH "$api/refs/heads/deploy/linux" -f sha="$GITHUB_SHA" -F force=false --silent
+          else
+            gh api --method POST "$api/refs" -f ref=refs/heads/deploy/linux -f sha="$GITHUB_SHA" --silent
+          fi
+          test "$(gh api "$api/ref/heads/deploy/linux" --jq .object.sha)" = "$GITHUB_SHA"
+          echo "Ready for the next Linux boot: $GITHUB_SHA"

@@ -1,0 +1,7 @@
+在本 fork 推送 `linux` 后，GitHub Actions 的 **Linux checks** 会测试该提交。只有测试成功的推送会快进 `deploy/linux`。Pull Request 和手动运行只做测试。GitHub 不持有 AWS 凭证，也不负责开机。
+
+已接入的 Linux 主机每次开机、AALC 启动前读取 `deploy/linux`。正在运行的任务和单独重启 AALC 都不会触发更新。部署分支不可达时使用本机已验证的版本。工作区有编辑、提交不是快进或 Python 依赖有变化时保留当前版本，并在日志中记录原因。
+
+为新主机接入时，将 [脚本](../scripts/update_linux_release.sh) 安装到 `/usr/local/libexec/aalc-update-linux-release`，将 [一次性服务](../scripts/systemd/aalc-lab-release.service) 安装到 `/etc/systemd/system/`，将 [启动依赖](../scripts/systemd/15-tested-linux-release.conf) 安装到 `/etc/systemd/system/aalc-lab-app.service.d/`。安装到运行中的主机时，在重载 systemd 配置之前，在 `/etc/aalc-lab-release/skip-boot-id` 记录当前系统 boot ID。可在 `/etc/aalc-lab-release/queued-sha` 放入已经审核且存在于本机 Git 的提交 SHA，供下次开机或离线启动使用。
+
+Free Trial 2 上可以用 `journalctl -u aalc-lab-release.service -b` 查看本次启动选择的提交。正常回退通过在 `linux` 上提交 revert，经测试后在下一次启动生效。

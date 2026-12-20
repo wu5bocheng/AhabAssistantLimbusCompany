@@ -1,0 +1,14 @@
+[Unit]
+Description=Activate tested AALC Linux revision before the desktop app
+Wants=network-online.target
+After=network-online.target
+Before=aalc-lab-app.service
+
+[Service]
+Type=oneshot
+User=aalclab
+Group=aalclab
+WorkingDirectory=/opt/aalc-lab/source
+ExecStart=/usr/local/libexec/aalc-update-linux-release /opt/aalc-lab/source
+TimeoutStartSec=35
+RemainAfterExit=yes
