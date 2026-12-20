@@ -22,6 +22,7 @@ from tasks.base.retry import check_times, retry
 from tasks.battle import battle
 from tasks.battle.battle import DefenseForSoloState
 from tasks.event import event_handling
+from tasks.event.skill_check import is_sinner_check, select_sinner_for_check
 from tasks.mirror.get_floor import get_floor
 from tasks.mirror.in_shop import Shop
 from tasks.mirror.node_entry import confirm_node_entry, find_node_enter
@@ -510,7 +511,7 @@ class Mirror:
                 continue
 
             # 遇到事件
-            if auto.click_element("event/skip_assets.png", times=6):
+            if is_sinner_check() or auto.click_element("event/skip_assets.png", times=6):
                 self.event_handling()
                 continue
 
@@ -1338,6 +1339,9 @@ class Mirror:
             if retry() is False:
                 return False
 
+            if select_sinner_for_check():
+                continue
+
             # 如果在战斗中或回到镜牢路线图中，则跳出循环
             if auto.find_element("battle/turn_assets.png"):
                 break
@@ -1411,21 +1415,12 @@ class Mirror:
                 event_chance -= 1
                 continue
 
-            # 如果需要罪人判定
+            # 选择普通事件分支
             if auto.find_element("event/choices_assets.png") and auto.find_element(
                 "event/select_first_option_assets.png"
             ):
                 auto.click_element("event/select_first_option_assets.png")
                 event_chance -= 1
-            if (
-                auto.find_element(
-                    "event/perform_the_check_feature_assets.png",
-                    threshold=0.75,
-                )
-                and event_handling.decision_event_handling()
-            ):
-                # 输入后立即刷新画面，避免继续在已失效的判定帧上匹配其它按钮。
-                continue
             if auto.click_element("event/continue_assets.png"):
                 continue
             if auto.click_element("event/proceed_assets.png"):

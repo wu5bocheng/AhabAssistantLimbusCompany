@@ -16,7 +16,7 @@ from module.ocr import ocr
 from tasks import sins
 from tasks.base.retry import retry
 from tasks.battle.enemy_skill_detector import find_enemy_skills
-from tasks.event import event_handling
+from tasks.event.skill_check import select_sinner_for_check
 from utils.image_utils import ImageUtils
 from utils.utils import find_skill3
 
@@ -306,6 +306,11 @@ class Battle:
                 sleep(0.5)
                 continue
 
+            if choice_event_handling and select_sinner_for_check(lambda: self.running):
+                chance = self.INIT_CHANCE
+                waiting = self._update_wait_time()
+                continue
+
             # 判断是否为镜牢战斗
             if in_mirror is False and auto.find_element("battle/in_mirror_assets.png", model="aggressive"):
                 in_mirror = True
@@ -505,8 +510,6 @@ class Battle:
                     else:
                         event_chance = -1
 
-            if choice_event_handling and auto.find_element("event/perform_the_check_feature_assets.png"):
-                event_handling.decision_event_handling()
             if choice_event_handling:
                 if auto.click_element("event/continue_assets.png"):
                     continue
