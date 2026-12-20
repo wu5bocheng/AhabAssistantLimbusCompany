@@ -11,6 +11,7 @@ from module.config import cfg
 from module.logger import log
 from module.my_error.my_error import InputAttributeError
 from tasks.base.retry import retry
+from tasks.mirror.node_entry import find_node_enter
 
 # 道路网格参数基于 2560×1440 游戏截图标定。
 ROAD_COLUMN_GAP = 520
@@ -38,7 +39,7 @@ class MirrorMap:
         if re_identify is True:
             self.floor_map, self.floor_nodes = search_road_from_road_map(hard_mode=self.hard_mode)
             if self.floor_map is True and self.floor_nodes is True:
-                # 已通过点击巴士直接进入节点，无路线可缓存；保留 True 会让下次 len() 报错
+                # 点击巴士后已显示节点确认面板，无路线可缓存。
                 self.floor_map, self.floor_nodes = [], []
                 return True
             if self.floor_map is False:
@@ -54,7 +55,7 @@ class MirrorMap:
         else:
             return False
 
-    def enter_next_node(self, next_step):
+    def select_next_node(self, next_step):
         if cfg.mirror_keyboard_navigation:
             log.debug(f"通过键盘按键寻路: {next_step}")
             if next_step == "U":
@@ -64,18 +65,17 @@ class MirrorMap:
             elif next_step == "M":
                 auto.key_press("right")
             sleep(1)
-            return _keyboard_enter_succeeded()
+            return find_node_enter(take_screenshot=True)
 
         if next_position := self._get_next_position(next_step):
             auto.mouse_click(next_position[0], next_position[1])
             sleep(1.25)
-            if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-                return True
+            if position := find_node_enter(take_screenshot=True):
+                return position
         if auto.click_element("mirror/mybus_default_distance.png", take_screenshot=True):
             sleep(1.25)
-            if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-                return True
-        return False
+            return find_node_enter(take_screenshot=True)
+        return None
 
     def _get_next_position(self, direction):
         scale = cfg.set_win_size / 1440
@@ -132,16 +132,6 @@ def get_node_weight(x, y):
     return -5
 
 
-def _keyboard_enter_succeeded() -> bool:
-    """检测键盘寻路按键后是否成功进入下一节点。
-
-    成功条件：点击到"进入"按钮。
-    """
-    if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-        return True
-    return False
-
-
 # 简单键盘寻路：始终按↑选择第一个节点，完全避免鼠标拖动
 def search_road_simple_keyboard():
     """最简单寻路策略：不进行路线规划/相机对齐/节点识别，仅按↑键选择第一个节点。
@@ -150,7 +140,7 @@ def search_road_simple_keyboard():
     """
     if not cfg.mirror_keyboard_navigation:
         log.warning("简单键盘寻路需要启用键盘寻路模式")
-        return False
+        return None
 
     auto.mouse_to_blank()
     sleep(0.3)
@@ -160,15 +150,16 @@ def search_road_simple_keyboard():
         auto.key_press("up")
         sleep(1)
 
-        if _keyboard_enter_succeeded():
-            return True
+        if position := find_node_enter(take_screenshot=True):
+            return position
 
     log.debug("简单键盘寻路失败，需回退到常规寻路")
-    return False
+    return None
 
 
 # 在默认缩放情况下，进行镜牢寻路
 def search_road_default_distance():
+    """选择节点，返回确认按钮的位置，交给主循环处理。"""
     start_time = time.time()
     scale = cfg.set_win_size / 1440
     three_roads = [
@@ -181,7 +172,7 @@ def search_road_default_distance():
     while auto.take_screenshot() is None:
         continue
     if retry() is False:
-        return False
+        return None
     # 判断中、下两个节点是否有权重3的节点，有的话直接选择进入
     node_weight = {}
     if bus_position := auto.find_element("mirror/mybus_default_distance.png", take_screenshot=True):
@@ -197,8 +188,8 @@ def search_road_default_distance():
             if 0 < road[0] < cfg.set_win_size * 16 / 9 and 0 < road[1] < cfg.set_win_size:
                 auto.mouse_click(road[0], road[1])
                 sleep(0.75)
-                if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-                    return True
+                if position := find_node_enter(take_screenshot=True):
+                    return position
     # 如果中、下两个节点没有权重3的节点，查看所有节点的权重，选择权重最大的节点进入
     if bus_position := auto.find_element("mirror/mybus_default_distance.png", take_screenshot=True):
         from tasks.base.retry import check_times
@@ -210,7 +201,7 @@ def search_road_default_distance():
                 from tasks.base.back_init_menu import back_init_menu
 
                 back_init_menu()
-                return False
+                return None
             if 600 * scale < bus_position[1] < 700 * scale:
                 break
             dy = 650 * scale - bus_position[1]
@@ -242,9 +233,9 @@ def search_road_default_distance():
             if 0 < road[0] < cfg.set_win_size * 16 / 9 and 0 < road[1] < cfg.set_win_size:
                 auto.mouse_click(road[0], road[1])
                 sleep(0.75)
-                if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-                    return True
-    return False
+                if position := find_node_enter(take_screenshot=True):
+                    return position
+    return None
 
 
 # 如果默认缩放无法镜牢寻路，进行滚轮缩放后继续寻路
@@ -256,7 +247,7 @@ def search_road_farthest_distance():
     while auto.take_screenshot() is None:
         continue
     if retry() is False:
-        return False
+        return None
     three_roads = [
         [250 * scale, -200 * scale],
         [250 * scale, 0],
@@ -269,12 +260,11 @@ def search_road_farthest_distance():
             if 0 < road[0] < cfg.set_win_size * 16 / 9 and 0 < road[1] < cfg.set_win_size:
                 auto.mouse_click(road[0], road[1])
                 sleep(0.75)
-                if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-                    return True
+                if position := find_node_enter(take_screenshot=True):
+                    return position
         auto.mouse_click(bus_position[0], bus_position[1])
-        if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-            return True
-    return False
+        return find_node_enter(take_screenshot=True)
+    return None
 
 
 def search_road_from_road_map(hard_mode=False):
@@ -284,7 +274,7 @@ def search_road_from_road_map(hard_mode=False):
 
     if auto.click_element("mirror/mybus_default_distance.png", take_screenshot=True):
         sleep(0.75)
-        if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
+        if find_node_enter(take_screenshot=True):
             return True, True
 
     if bus_position := auto.find_element("mirror/mybus_default_distance.png", take_screenshot=True):
@@ -316,6 +306,9 @@ def search_road_from_road_map(hard_mode=False):
                 bus = bus_position
                 break
 
+    if bus is None:
+        log.debug("未能定位对齐后的巴士，回退到最近节点寻路")
+        return [], []
     bus_pos = auto.find_element("mirror/mybus_default_distance.png") or bus
     all_nodes = identify_nodes(bus[0])
     if not all_nodes:  # identify_nodes() 可能返回 None（如只剩得分低于阈值的 Boss 节点）

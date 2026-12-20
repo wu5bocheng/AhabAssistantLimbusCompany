@@ -18,12 +18,13 @@ from module.ocr import ocr
 from tasks import all_systems, observe_system, start_gift
 from tasks.base.back_init_menu import back_init_menu
 from tasks.base.make_enkephalin_module import make_enkephalin_module
-from tasks.base.retry import retry
+from tasks.base.retry import check_times, retry
 from tasks.battle import battle
 from tasks.battle.battle import DefenseForSoloState
 from tasks.event import event_handling
 from tasks.mirror.get_floor import get_floor
 from tasks.mirror.in_shop import Shop
+from tasks.mirror.node_entry import confirm_node_entry, find_node_enter
 from tasks.mirror.reward_card import get_reward_card
 from tasks.mirror.search_road import (
     MirrorMap,
@@ -239,19 +240,27 @@ class Mirror:
         back_menu_count = 0
         theme_pack_active = False  # 同一卡包页选包重试时，不重复识别和重新计时。
         preparing = False  # 新镜牢的准备过程不计入某一层的耗时。
+        node_entry_start_time = None
 
         self.observe_bbox = ImageUtils.get_bbox(
             ImageUtils.load_image("mirror/road_to_mir/observe_ego_gift/observe_bbox.png")
         )
         # 未到达奖励页不会停止
         while True:
+            if node_entry_start_time is not None:
+                node_entry_start_time = max(node_entry_start_time, auto.get_restore_time())
+                if check_times(node_entry_start_time, logs=False):
+                    node_entry_start_time = None
+                    continue
             if main_loop_count >= 50:
                 auto.model = "clam"  # 防止函数内修改后未还原
             # 自动截图
             if auto.take_screenshot() is None:
                 continue
 
-            retry()
+            if retry() is False:
+                node_entry_start_time = None
+                continue
 
             if cfg.floor_3_exit and self.floor >= 4:
                 if auto.click_element("mirror/road_in_mir/towindow&forfeit_confirm_assets.png"):
@@ -300,6 +309,7 @@ class Mirror:
 
             # 选择楼层主题包的情况
             if auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png"):
+                node_entry_start_time = None
                 new_floor = not theme_pack_active or preparing
                 if new_floor:
                     sleep(2)  # 等待主题包页面加载完成再打开楼层设置
@@ -334,42 +344,60 @@ class Mirror:
                 auto.click_element("mirror/road_in_mir/select_event_effect_confirm.png")
                 continue
 
-            # 在镜牢中寻路
+            # 节点确认面板与地图图例可同时出现。面板未关闭时无需重新寻路。
+            enter_position = find_node_enter()
             if auto.find_element("mirror/road_in_mir/legend_assets.png"):
                 theme_pack_active = False
-                auto.mouse_to_blank()
-                while auto.take_screenshot() is None:
-                    continue
+                if enter_position is None:
+                    auto.mouse_to_blank()
+                    while auto.take_screenshot() is None:
+                        continue
                 if auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png"):
+                    node_entry_start_time = None
                     continue
                 if auto.find_element("teams/identify_assets.png"):
+                    node_entry_start_time = None
                     continue
                 if auto.find_element("mirror/shop/shop_coins_assets.png", model="normal"):
+                    node_entry_start_time = None
                     continue
                 if auto.find_element("mirror/claim_reward/claim_rewards_assets.png") and auto.find_element(
                     "mirror/claim_reward/complete_mirror_100%_assets.png"
                 ):
                     break
-                retry()
+                if enter_position is None and retry() is False:
+                    node_entry_start_time = None
+                    continue
                 # 楼层未知且本层尚未识别失败才尝试；失败后不再重试，等进入新的层（卡包页）再识别。
                 if self.floor == 0 and not self.floor_detect_failed:
                     self.floor = get_floor(self.floor)
                     self.floor_detect_failed = self.floor == 0
                     self.mirror_map.refresh_floor(self.floor)
+                    enter_position = None  # 楼层识别打开了设置，需刷新画面。
 
                 if cfg.floor_3_exit and self.floor >= 4:
+                    node_entry_start_time = None
                     continue
 
-                while auto.take_screenshot() is None:
+                if enter_position is None:
+                    while auto.take_screenshot() is None:
+                        continue
+                    enter_position = find_node_enter()
+                    if enter_position is None and auto.find_element("mirror/road_in_mir/legend_assets.png"):
+                        enter_position, elapsed = self._time_call(self.select_next_node)
+                        self.find_road_total_time += elapsed
+                if enter_position is None:
+                    node_entry_start_time = None
                     continue
-                if auto.find_element("mirror/road_in_mir/legend_assets.png"):
-                    _, elapsed = self._time_call(self.search_road)
-                    self.find_road_total_time += elapsed
-                continue
 
-            # 进入节点
-            if auto.click_element("mirror/road_in_mir/enter_assets.png"):
+            if enter_position is not None:
+                theme_pack_active = False
+                if node_entry_start_time is None:
+                    node_entry_start_time = time.time()
+                if confirm_node_entry(enter_position):
+                    node_entry_start_time = None
                 continue
+            node_entry_start_time = None
 
             # 选择镜牢队伍
             if auto.find_element("mirror/road_to_mir/select_team_stars_assets.png"):
@@ -1187,18 +1215,19 @@ class Mirror:
         time.sleep(3)
 
     @begin_and_finish_time_log(task_name="镜牢寻路")
-    def search_road(self):
+    def select_next_node(self) -> tuple[int, int] | None:
+        """选择地图节点，返回按钮位置；点击确认集中在主循环。"""
         if cfg.mirror_keyboard_simple_pathfinding:
-            if search_road_simple_keyboard():
-                return True
+            if position := search_road_simple_keyboard():
+                return position
             log.debug("简单键盘寻路失败，回退到常规寻路")
 
         try:
             if next_node := self.mirror_map.get_next_step():
                 if next_node is True:
-                    return True
-                if self.mirror_map.enter_next_node(next_node):
-                    return True
+                    return find_node_enter()
+                if position := self.mirror_map.select_next_node(next_node):
+                    return position
             log.debug("未能构建路线图，尝试使用最近节点法重新寻路")
         except Exception as e:
             log.debug(f"使用onnx模型寻路出错:{e}")
@@ -1208,35 +1237,35 @@ class Mirror:
             for _ in range(3):
                 while auto.take_screenshot() is None:
                     continue
-                if search_road_default_distance():
-                    sleep(1)
-                    return True
-                if auto.click_element("mirror/road_in_mir/enter_assets.png"):
-                    return True
+                if position := find_node_enter():
+                    return position
+                if position := search_road_default_distance():
+                    return position
+                if position := find_node_enter():
+                    return position
                 if retry() is False:
-                    return False
+                    return None
             for _ in range(3):
                 if cfg.background_click:
                     continue
                 while auto.take_screenshot() is None:
                     continue
-                if search_road_farthest_distance():
-                    sleep(1)
-                    return True
+                if position := find_node_enter():
+                    return position
+                if position := search_road_farthest_distance():
+                    return position
                 if retry() is False:
-                    return False
+                    return None
         except InputAttributeError as e:
             log.error(f"寻路出错:{e}, 尝试重进镜牢")
         except Exception as e:
             log.error(f"寻路出错:{e}")
-            return False
-        if auto.click_element("mirror/road_in_mir/enter_assets.png", take_screenshot=True):
-            return True
+            return None
+        if position := find_node_enter(take_screenshot=True):
+            return position
         start_time = time.time()
         log.info("寻路出错, 尝试重进镜牢")
         while True:
-            from tasks.base.retry import check_times
-
             # 自动截图
             if auto.take_screenshot() is None:
                 continue
@@ -1244,10 +1273,10 @@ class Mirror:
                 start_time = max(start_time, auto.get_restore_time())
             if check_times(start_time):
                 back_init_menu()
-                return False
+                return None
             auto.mouse_to_blank()
-            if auto.click_element("mirror/road_in_mir/enter_assets.png"):
-                return True
+            if position := find_node_enter():
+                return position
             if auto.click_element("home/drive_assets.png") or auto.find_element("home/window_assets.png"):
                 sleep(0.5)
                 break
@@ -1259,7 +1288,8 @@ class Mirror:
                 sleep(1)
                 continue
             if retry() is False:
-                return False
+                return None
+        return None
 
     def re_start(self):
         while True:
