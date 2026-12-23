@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Allowlisted Linux desktop, read-only status, and manual ten-round farm start.",
+  "parameters": {
+    "Operation": {
+      "allowedValues": [
+        "open",
+        "close",
+        "status",
+        "farm"
+      ],
+      "type": "String",
+      "allowedPattern": "^(open|close|status|farm)$"
+    }
+  },
+  "mainSteps": [
+    {
+      "inputs": {
+        "timeoutSeconds": "25",
+        "runCommand": [
+          "set -eu",
+          "op='{{ Operation }}'",
+          "if [ \"$op\" = farm ]; then",
+          "    exec 9>/run/lock/limbus-discord-farm.lock",
+          "    if ! /usr/bin/flock -n 9; then printf '%s\\n' '{\"result\":\"busy\"}'; exit 0; fi",
+          "    exec /usr/sbin/runuser -u aalclab -- /opt/aalc-lab/source/.venv/bin/python -B /opt/aalc-discord-progress/manual_farm.py",
+          "fi",
+          "exec /usr/bin/python3 -B /opt/aalc-discord-progress/host_control.py \"$op\""
+        ]
+      },
+      "name": "RunFixedLabAction",
+      "action": "aws:runShellScript",
+      "precondition": {
+        "StringEquals": [
+          "platformType",
+          "Linux"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+#!/bin/bash
+# Narrow control for the already-installed OpenSpeedy preset service.
+set -Eeuo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+test "$EUID" = 0
+test "$#" = 1
+if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != aalclab ]]; then exit 77; fi
+service=openspeedy-limbus-autostart.service
+profile=/home/aalclab/.local/opt/openspeedy-official/1.8.0/limbus-auto
+gate=/run/limbus-openspeedy-farm-2x
+dirty=/run/aalc-openspeedy-session-needs-reset
+
+test "$(systemctl show "$service" -p User --value)" = aalclab
+verify_profile() {
+    test -s "$profile/OpenSpeedy.exe"
+    local settings
+    settings=$(tr -d '\r' < "$profile/config.ini")
+    grep -Fxq 'SliderValue=100' <<< "$settings"
+    grep -Fxq 'TargetNames=LimbusCompany.exe' <<< "$settings"
+}
+stop_preset() {
+    rm -f -- "$gate"
+    timeout 12s systemctl stop "$service"
+}
+ensure_no_manual_copy() {
+    if pgrep -ixu aalclab OpenSpeedy.exe >/dev/null; then
+        install -m 0644 /dev/null "$dirty"
+        exit 75
+    fi
+}
+
+exec 9>/run/lock/aalc-farm-speed.lock
+flock -w 3 9
+case "$1" in
+    check)
+        verify_profile
+        printf 'available\n'
+        ;;
+    normal)
+        if [[ -e "$gate" ]] || systemctl is-active --quiet "$service"; then
+            install -m 0644 /dev/null "$dirty"
+        fi
+        stop_preset
+        ensure_no_manual_copy
+        if [[ -e "$dirty" ]]; then printf 'restart\n'; else printf 'normal\n'; fi
+        ;;
+    cleaned)
+        test ! -e "$gate"
+        if systemctl is-active --quiet "$service"; then exit 1; fi
+        rm -f -- "$dirty"
+        printf 'normal\n'
+        ;;
+    boost)
+        verify_profile
+        test ! -e "$gate"
+        test ! -e "$dirty"
+        ensure_no_manual_copy
+        install -m 0644 /dev/null "$dirty"
+        install -m 0644 /dev/null "$gate"
+        if ! timeout 9s systemctl start "$service" || ! systemctl is-active --quiet "$service"; then
+            rm -f -- "$gate"
+            timeout 12s systemctl stop "$service" || :
+            exit 1
+        fi
+        printf 'started\n'
+        ;;
+    release)
+        stop_preset
+        printf 'stopped\n'
+        ;;
+    *) exit 64 ;;
+esac

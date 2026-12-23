@@ -1,0 +1,9 @@
+# Use the application's lint rules; host command stdout is part of the SSM/log protocol.
+extend = "../../pyproject.toml"
+
+[lint.extend-per-file-ignores]
+"host/*.py" = ["T20"]
+"host/libexec/*.py" = ["T20"]
+
+[lint.isort]
+known-first-party = ["module", "wallet", "wallet_report", "limbus_config", "report_progress", "build"]

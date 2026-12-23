@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Run only the chosen AALC task mode under the logged-in Linux desktop.",
+  "parameters": {
+    "Mode": {
+      "allowedValues": [
+        "daily",
+        "farm",
+        "probe",
+        "prepare"
+      ],
+      "type": "String",
+      "allowedPattern": "^(daily|farm|probe|prepare)$"
+    }
+  },
+  "mainSteps": [
+    {
+      "inputs": {
+        "timeoutSeconds": "3600",
+        "runCommand": [
+          "set -eu\nmode='{{ Mode }}'\ncase \"$mode\" in daily|farm|probe|prepare) ;; *) exit 64 ;; esac\nif [ ! -x /usr/local/libexec/aalc-farm-speed ] || [ ! -f /opt/aalc-lab/source/module/farm_preset.py ]; then\nboost=openspeedy-limbus-autostart.service\ngate=/run/limbus-openspeedy-farm-2x\nrm -f -- \"$gate\"\nif systemctl cat \"$boost\" >/dev/null 2>&1; then\nguard=\"/etc/systemd/system/$boost.d\"\ninstall -d -m 0755 \"$guard\"\nprintf '[Unit]\\nConditionPathExists=%s\\n' \"$gate\" > \"$guard/10-farm-only.conf\"\nsystemctl daemon-reload\nsystemctl disable --now \"$boost\"\nfi\nif [ \"$mode\" = farm ]; then\nprofile=/home/aalclab/.local/opt/openspeedy-official/1.8.0/limbus-auto\nif ! test -s \"$profile/OpenSpeedy.exe\" ||\n! tr -d '\\r' < \"$profile/config.ini\" | grep -Fxq 'SliderValue=100' ||\n! tr -d '\\r' < \"$profile/config.ini\" | grep -Fxq 'TargetNames=LimbusCompany.exe'; then\nprintf '%s\\n' 'Farm requires the installed Limbus-only OpenSpeedy 2x profile.' >&2\nexit 1\nfi\ninstall -m 0644 /dev/null \"$gate\"\nif ! systemctl start \"$boost\" || ! systemctl is-active --quiet \"$boost\"; then\nrm -f -- \"$gate\"\nexit 1\nfi\nfi\nfi\nsystemctl disable --now aalc-lab-auto-run.service aalc-lab-deadline.service\nwallet_lib=/opt/limbus-schedule/wallet-reader\nwrite_wallet_files() {\n    install -d -m 0755 -o root -g root \"$wallet_lib\" || return 1\n    printf '%s' '@@GZIP:wallet/wallet.py@@' | base64 -d | gzip -d > \"$wallet_lib/wallet.py\" || return 1\n    printf '%s' '@@GZIP:wallet/wallet_hook.py@@' | base64 -d | gzip -d > \"$wallet_lib/wallet_hook.py\" || return 1\n    printf '%s' '@@GZIP:wallet/wallet_report.py@@' | base64 -d | gzip -d > \"$wallet_lib/wallet_report.py\" || return 1\n    printf '%s' '@@GZIP:wallet/sitecustomize.py@@' | base64 -d | gzip -d > \"$wallet_lib/sitecustomize.py\" || return 1\n}\ninstall_reporter_wallet() (\n    dir=/opt/aalc-discord-progress\n    [ -f \"$dir/report_progress.py\" ] || return 0\n    # The canonical reporter includes resource reporting. Do not patch old or unknown code.\n    grep -Fq 'wallet_report.describe' \"$dir/report_progress.py\" || {\n        printf 'Install the current canonical reporter before enabling wallet notifications.\\n' >&2\n        return 1\n    }\n    cmp -s \"$wallet_lib/wallet_report.py\" \"$dir/wallet_report.py\" && return 0\n    install -m 0644 \"$wallet_lib/wallet_report.py\" \"$dir/.wallet_report.next\" &&\n    mv -f \"$dir/.wallet_report.next\" \"$dir/wallet_report.py\" &&\n    systemctl try-restart aalc-discord-progress.service\n)\nwallet_assets_ready=false\nif [ \"$mode\" = daily ] || [ \"$mode\" = prepare ]; then\n    if write_wallet_files; then\n        wallet_assets_ready=true\n        if ! install_reporter_wallet; then\n            printf 'Existing Discord reporter did not accept the compatible wallet update.\\n' >&2\n        fi\n    fi\nfi\nif [ \"$mode\" = probe ] || [ \"$mode\" = prepare ]; then\n    test -x /opt/aalc-lab/source/.venv/bin/python\n    test -f /opt/aalc-discord-progress/auto_run.py\n    systemctl is-active --quiet aalc-lab-app.service\n    printf 'Legacy boot autorun disabled; AALC app service ready. No task was started.\\n'\n    exit 0\nfi\ninstall -d -o root -g root -m 0755 /opt/limbus-schedule\nprintf '%s' '@@GZIP:host/guest.py@@' | base64 -d | gzip -d > /opt/limbus-schedule/guest.py\nchmod 0644 /opt/limbus-schedule/guest.py\nas_lab() {\n    runuser -u aalclab -- env HOME=/home/aalclab DISPLAY=:88 XAUTHORITY=/home/aalclab/.Xauthority XDG_RUNTIME_DIR=/run/aalc-lab XDG_SESSION_TYPE=x11 LIMBUS_WALLET_REPORT=\"${LIMBUS_WALLET_REPORT:-}\" /opt/aalc-lab/source/.venv/bin/python -B /opt/limbus-schedule/guest.py \"$@\"\n}\nwallet_run=\nwallet_dropin=/run/systemd/system/aalc-lab-app.service.d/91-limbus-wallet.conf\ncleanup_wallet() {\n    if [ -n \"$wallet_run\" ]; then\n        rm -f -- \"$wallet_dropin\" \"$wallet_run/balance.json\" \"$wallet_run/balance.next\" || true\n        rmdir -- \"$wallet_run\" 2>/dev/null || true\n        systemctl daemon-reload >/dev/null 2>&1 || true\n    fi\n}\nenable_wallet() {\n    # Respect an existing site-specific Python module path rather than replacing it.\n    if systemctl show -p Environment --value aalc-lab-app.service | grep -q 'PYTHONPATH='; then\n        return 1\n    fi\n    [ \"$wallet_assets_ready\" = true ] || return 1\n    install -d -m 0755 -o root -g root \"$(dirname \"$wallet_dropin\")\" || return 1\n    wallet_run=$(mktemp -d /run/limbus-wallet.XXXXXX) || return 1\n    chown aalclab:aalclab \"$wallet_run\" || return 1\n    LIMBUS_WALLET_REPORT=\"$wallet_run/balance.json\"\n    printf '[Service]\\nEnvironment=PYTHONPATH=%s\\nEnvironment=LIMBUS_WALLET_REPORT=%s\\n'         \"$wallet_lib\" \"$LIMBUS_WALLET_REPORT\" > \"$wallet_dropin\" || return 1\n    systemctl daemon-reload || return 1\n    export LIMBUS_WALLET_REPORT\n}\nsystemctl stop aalc-lab-app.service\nif ! as_lab configure; then systemctl start aalc-lab-app.service; exit 1; fi\nif [ \"$mode\" = daily ]; then\n    trap cleanup_wallet EXIT\n    if ! enable_wallet; then\n        cleanup_wallet\n        unset LIMBUS_WALLET_REPORT\n    fi\nfi\nsystemctl start aalc-lab-app.service\nas_lab \"$mode\"\n"
+        ]
+      },
+      "name": "AalcRun",
+      "action": "aws:runShellScript"
+    }
+  ]
+}

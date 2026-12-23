@@ -1,0 +1,332 @@
+{
+  "StartAt": "Arm",
+  "States": {
+    "Arm": {
+      "Next": "Armed",
+      "Parameters": {
+        "action": "arm",
+        "execution.$": "$$.Execution.Id",
+        "request.$": "$"
+      },
+      "Resource": "@@CONTROLLER_ARN@@",
+      "ResultPath": "$.job",
+      "TimeoutSeconds": 30,
+      "Type": "Task"
+    },
+    "Armed": {
+      "Choices": [
+        {
+          "BooleanEquals": true,
+          "Next": "Timed",
+          "Variable": "$.job.armed"
+        }
+      ],
+      "Default": "Skipped",
+      "Type": "Choice"
+    },
+    "Skipped": {
+      "Type": "Succeed"
+    },
+    "Timed": {
+      "Branches": [
+        {
+          "StartAt": "StartHost",
+          "States": {
+            "CommandFinished": {
+              "Choices": [
+                {
+                  "Next": "WaitCommand",
+                  "StringEquals": "Pending",
+                  "Variable": "$.command.status"
+                },
+                {
+                  "Next": "WaitCommand",
+                  "StringEquals": "InProgress",
+                  "Variable": "$.command.status"
+                },
+                {
+                  "Next": "WaitCommand",
+                  "StringEquals": "Delayed",
+                  "Variable": "$.command.status"
+                },
+                {
+                  "Next": "SuccessfulWork",
+                  "StringEquals": "Success",
+                  "Variable": "$.command.status"
+                }
+              ],
+              "Default": "EarlyStop",
+              "Type": "Choice"
+            },
+            "CommandStatus": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "EarlyStop",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "Next": "CommandFinished",
+              "Parameters": {
+                "action": "status",
+                "commandId.$": "$.sent.commandId",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.command",
+              "Retry": [
+                {
+                  "BackoffRate": 2,
+                  "ErrorEquals": [
+                    "States.TaskFailed",
+                    "States.Timeout"
+                  ],
+                  "IntervalSeconds": 3,
+                  "MaxAttempts": 4
+                }
+              ],
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "DispatchMode": {
+              "Choices": [
+                {
+                  "Next": "Done",
+                  "StringEquals": "power",
+                  "Variable": "$.job.mode"
+                }
+              ],
+              "Default": "SendGuestCommand",
+              "Type": "Choice"
+            },
+            "Done": {
+              "Type": "Succeed"
+            },
+            "EarlyStop": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "Done",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "End": true,
+              "Parameters": {
+                "action": "stop",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.earlyStop",
+              "Retry": [
+                {
+                  "BackoffRate": 2,
+                  "ErrorEquals": [
+                    "States.TaskFailed",
+                    "States.Timeout"
+                  ],
+                  "IntervalSeconds": 3,
+                  "MaxAttempts": 4
+                }
+              ],
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "IsReady": {
+              "Choices": [
+                {
+                  "BooleanEquals": true,
+                  "Next": "DispatchMode",
+                  "Variable": "$.ready.ready"
+                },
+                {
+                  "BooleanEquals": true,
+                  "Next": "WaitOnline",
+                  "Variable": "$.ready.retry"
+                }
+              ],
+              "Default": "EarlyStop",
+              "Type": "Choice"
+            },
+            "OwnsBoot": {
+              "Choices": [
+                {
+                  "BooleanEquals": true,
+                  "Next": "Readiness",
+                  "Variable": "$.start.owned"
+                }
+              ],
+              "Default": "Done",
+              "Type": "Choice"
+            },
+            "Readiness": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "EarlyStop",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "Next": "IsReady",
+              "Parameters": {
+                "action": "ready",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.ready",
+              "Retry": [
+                {
+                  "BackoffRate": 2,
+                  "ErrorEquals": [
+                    "States.TaskFailed",
+                    "States.Timeout"
+                  ],
+                  "IntervalSeconds": 3,
+                  "MaxAttempts": 4
+                }
+              ],
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "SendGuestCommand": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "EarlyStop",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "Next": "WasSent",
+              "Parameters": {
+                "action": "send",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.sent",
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "StartHost": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "EarlyStop",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "Next": "OwnsBoot",
+              "Parameters": {
+                "action": "start",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.start",
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "SuccessfulWork": {
+              "Choices": [
+                {
+                  "Next": "Done",
+                  "StringEquals": "farm",
+                  "Variable": "$.job.mode"
+                },
+                {
+                  "Next": "Done",
+                  "StringEquals": "probe",
+                  "Variable": "$.job.mode"
+                }
+              ],
+              "Default": "EarlyStop",
+              "Type": "Choice"
+            },
+            "WaitCommand": {
+              "Next": "CommandStatus",
+              "Seconds": 15,
+              "Type": "Wait"
+            },
+            "WaitOnline": {
+              "Next": "Readiness",
+              "Seconds": 10,
+              "Type": "Wait"
+            },
+            "WasSent": {
+              "Choices": [
+                {
+                  "BooleanEquals": true,
+                  "Next": "CommandStatus",
+                  "Variable": "$.sent.sent"
+                }
+              ],
+              "Default": "EarlyStop",
+              "Type": "Choice"
+            }
+          }
+        },
+        {
+          "StartAt": "CheckWatchMode",
+          "States": {
+            "CheckWatchMode": {
+              "Choices": [
+                {
+                  "Next": "FarmExempt",
+                  "StringEquals": "farm",
+                  "Variable": "$.job.mode"
+                },
+                {
+                  "Next": "FarmExempt",
+                  "StringEquals": "power",
+                  "Variable": "$.job.mode"
+                }
+              ],
+              "Default": "WaitUntilDeadline",
+              "Type": "Choice"
+            },
+            "FarmExempt": {
+              "Type": "Succeed"
+            },
+            "StopOwnedBoot": {
+              "End": true,
+              "Parameters": {
+                "action": "stop",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.deadlineStop",
+              "Retry": [
+                {
+                  "BackoffRate": 2,
+                  "ErrorEquals": [
+                    "States.TaskFailed",
+                    "States.Timeout"
+                  ],
+                  "IntervalSeconds": 3,
+                  "MaxAttempts": 4
+                }
+              ],
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
+            "WaitUntilDeadline": {
+              "Next": "StopOwnedBoot",
+              "TimestampPath": "$.job.deadline",
+              "Type": "Wait"
+            }
+          }
+        }
+      ],
+      "End": true,
+      "Type": "Parallel"
+    }
+  },
+  "TimeoutSeconds": 4400
+}

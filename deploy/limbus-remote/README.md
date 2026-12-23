@@ -1,0 +1,80 @@
+# Limbus Remote (Linux)
+Canonical source snapshot of the Discord-controlled Linux EC2 automation stack.
+The game automation itself remains in the repository's Linux branch; the
+provisioning and transport code below is kept separate from game code.
+
+## Architecture
+
+- `lambda/limbus-discord-bot`: signed Discord interactions, persistent dashboard,
+  start/stop and private desktop controls, dashboard cleanup, and channel-verified
+  lifecycle notices. Interaction follow-up webhooks are Discord's reply mechanism;
+  they are not the deprecated incoming notification webhook.
+- `lambda/limbus-discord-log-router`: host progress and alerts through the bot
+  token in SSM. Verifies the source host, guild, parent category, distinct
+  channels, matching channel permission overwrites and delivery acknowledgement.
+- `lambda/limbus-linux-automation-controller`: leased EC2 lifecycle and guest
+  commands. Kept separate to preserve least-privilege boundaries.
+- `host/`: actual guest runner, progress reporter, private Tailscale desktop
+  control, watchdog and farm support scripts.
+- `wallet/`: single canonical wallet observer and report formatter. Adaptive
+  Otsu-derived thresholds plus two-threshold votes and consecutive-frame
+  agreement handle dim module/box glyphs without inventing a zero.
+- `ssm/`, `stepfunctions/`: guest command and workflow source templates.
+  Generated archives are not checked in.
+
+## Deployment and configuration
+
+Build locally with Python 3.10+:
+
+```sh
+python build.py --output dist
+```
+
+Pass `--controller-arn` to additionally render the Step Functions definition.
+The Lambda ZIPs use the Lambda-provided AWS SDK and contain the actual handler
+source. Deploy with narrowly scoped IAM roles and separate per-environment
+settings. No live Lambda environment, credentials, Discord IDs, EC2 identity,
+or Tailscale address are checked in.
+
+Copy `host/config.example.json` to `/etc/limbus-remote/config.json`, fill in the
+non-secret values, and make it root-owned, not group/world-writable (0644).
+All host settings can also be supplied by environment. Install
+`host/limbus_config.py` next to the reporter and host control script in
+`/opt/aalc-discord-progress`. The same config is readable by the systemd
+reporter and SSM guest command. The reporter fails closed on wrong host identity
+or invalid/overlapping channel destinations. Keep the bot token in SecureString;
+do not put tokens or webhook URLs in the config.
+
+Install `wallet/wallet_report.py` alongside the canonical reporter; the SSM
+document regenerates the remaining wallet files from source. Configure
+`LIMBUS_DESKTOP_URL` on the Bot Lambda to the same Tailscale-only URL returned by
+host_control (HTTP(S), port 6082, /vnc.html and standard auto-connect query).
+Keep the existing Lambda env variable names and configure the Router's
+`GUILD`, `BOT`, `DASHBOARD`, `LOG_CHANNEL`, `ALERT_CHANNEL`, `CATEGORY`,
+`TOKEN_PARAMETER`, and `HOST_INSTANCE`. The Bot's channel IDs are stored in its
+existing state table. The Router should only be invokable by authorized host
+and service roles.
+
+## Deprecated / removed from canonical source
+
+- Direct legacy StatusUpdate/incoming webhook notifications and unused host
+  webhook constants/payload helper. Bot verification now checks both split
+  channels; interactive reply webhooks remain.
+- Per-machine constants in source. Use the explicit non-secret config and
+  scoped secrets instead; the repository stays public-safe.
+- Historical reporter copies, pre-migration backups and the private
+  incremental `discord-wallet.patch`. The reporter now already contains the
+  canonical wallet formatter integration; the generated guest document refuses
+  to blindly patch older reporters.
+- Generated gzip payloads in committed SSM documents. The builder creates them
+  from the tracked sources, eliminating divergent copies.
+
+The published source is a migration target, not an automatic deployment:
+install the non-secret config and canonical host reporter first; validate the
+router, dashboard, private desktop, and workflow in a test environment before
+replacing the live Lambdas or SSM default. Do not delete old runtime resources
+or the deprecated webhook parameter until no active environment uses them.
+
+Run local regression tests with `python -m unittest discover -s tests -v` and
+`node tests/test_dashboard.cjs`. The Dashboard test uses in-memory synthetic
+Discord IDs and mocked AWS services; it does not contact live services.
