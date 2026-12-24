@@ -69,11 +69,15 @@ def create_ui_task_hooks() -> TaskHooks:
 
 
 class my_script_task(QThread):
-    def __init__(self, hooks: TaskHooks | None = None, *, mirror_limit: int | None = None):
+    def __init__(
+        self, hooks: TaskHooks | None = None, *, mirror_limit: int | None = None,
+        lux_request: tuple[str, int] | None = None,
+    ):
         super().__init__()
         self.mutex = QMutex()
         self._hooks = hooks or create_ui_task_hooks()
         self._mirror_limit = mirror_limit
+        self._lux_request = lux_request
         self._farm_preset = FarmPreset()
 
     def run(self):
@@ -118,7 +122,7 @@ class my_script_task(QThread):
         auto.reset_safety_locks()
 
     def _run(self):
-        if IS_LINUX:
+        if IS_LINUX and self._lux_request is None:
             QThread.setTerminationEnabled(False)
             try:
                 self._farm_preset.prepare(cfg, game_process.stop_proton_game)
@@ -128,7 +132,7 @@ class my_script_task(QThread):
         try:
             if keep_awake_enabled:
                 apply_power_keep_awake(True)
-            ret = script_task(hooks=self._hooks, mirror_limit=self._mirror_limit)
+            ret = script_task(hooks=self._hooks, mirror_limit=self._mirror_limit, lux_request=self._lux_request)
             if ret == 0:
                 mediator.kill_signal.emit()
         finally:

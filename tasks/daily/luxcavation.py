@@ -5,7 +5,9 @@ from PIL import ImageChops
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
+from module.lux_run import read_lux_level
 from module.my_error.my_error import cannotOperateGameError
+from module.ocr import ocr
 
 
 def _prepare_continuous_combat_count(
@@ -128,6 +130,25 @@ def _exp_scroll_to_highest(initial_entries):
     raise cannotOperateGameError("经验本找不到已解锁关卡，取消选关")
 
 
+def _selected_level(kind, position):
+    """Read the level on the selected card/row, before clicking it."""
+    x, y = position
+    w, h = auto.screenshot.size
+    if kind == "EXP":
+        bounds = (x - 0.06 * w, y - 0.21 * h, x + 0.15 * w, y - 0.075 * h)
+    else:
+        bounds = (x - 0.28 * w, y - 0.081 * h, x - 0.10 * w, y - 0.024 * h)
+    x0, y0, x1, y1 = bounds
+    area = (max(0, int(x0)), max(0, int(y0)), min(w, int(x1)), min(h, int(y1)))
+    try:
+        crop = auto.screenshot.crop(area)
+        result = ocr.run(crop.resize((2 * crop.width, 2 * crop.height)))
+        return read_lux_level(result.txts or [])
+    except Exception:
+        log.debug("无法读取刷本关卡等级", exc_info=True)
+        return None
+
+
 def EXP_luxcavation(combat_count: int = 1):
     loop_count = 30
     auto.model = "clam"
@@ -136,7 +157,7 @@ def EXP_luxcavation(combat_count: int = 1):
         if auto.take_screenshot() is None:
             continue
         if auto.find_element("teams/identify_assets.png"):
-            break
+            return None
         if (
             auto.find_element("home/first_prompt_assets.png", model="clam")
             and (
@@ -153,32 +174,22 @@ def EXP_luxcavation(combat_count: int = 1):
                 scale = cfg.set_win_size / 1440
                 log.debug(f"经验本检测到 {len(level)} 个关卡入口: {level}")
                 for lv_idx, lv in enumerate(level):
+                    stage_level = _selected_level("EXP", lv)
                     if combat_count > 1:
                         box_position = (lv[0] + 300 * scale, lv[1] - 450 * scale)
                         if not _prepare_continuous_combat_count(combat_count, "EXP", box_position):
                             log.debug(f"经验本第 {lv_idx + 1} 关连续战斗设置失败，降级尝试下一关")
                             continue
 
-                    select_team = False
                     for retry in range(3):
-                        log.debug(f"经验本尝试第 {lv_idx + 1} 关 (x={lv[0]}, y={lv[1]}), 第 {retry + 1}/3 次")
+                        log.debug(f"经验本尝试入口 {lv_idx + 1}（等级 {stage_level or '未识别'}），第 {retry + 1}/3 次")
                         auto.mouse_click(lv[0], lv[1])
                         sleep(1)
                         auto.mouse_to_blank()
                         for _ in range(3):
-                            if auto.find_element("teams/identify_assets.png", take_screenshot=True) or auto.find_element(
-                                "home/first_prompt_assets.png",
-                                model="clam",
-                                take_screenshot=True,
-                            ):
-                                log.debug(f"经验本第 {lv_idx + 1} 关点击成功，已进入编队界面")
-                                select_team = True
-                                break
-                        if select_team:
-                            break
-                    if select_team:
-                        break
-                    log.debug(f"经验本第 {lv_idx + 1} 关 3 次尝试均未进入编队，降级尝试下一关")
+                            if auto.find_element("teams/identify_assets.png", model="clam", take_screenshot=True):
+                                return stage_level
+                    log.debug(f"经验本入口 {lv_idx + 1} 未进入编队，继续查找")
         if auto.click_element("home/luxcavation_assets.png"):
             continue
         if auto.find_element("home/inferno_bus_assets.png") and not auto.find_element("home/luxcavation_assets.png"):
@@ -210,94 +221,80 @@ def EXP_luxcavation(combat_count: int = 1):
         raise cannotOperateGameError("经验本导航重试超限，取消本次任务")
 
 
+def _thread_stage_entries():
+    width, height = auto.screenshot.size
+    area = (width // 2, int(0.15 * height), int(0.94 * width), int(0.85 * height))
+    entries = auto.find_element(
+        "luxcavation/thread_consume.png", threshold=0.87,
+        find_type="image_with_multiple_targets", my_crop=area, min_dist=30,
+    )
+    return sorted(entries or [], key=lambda point: point[1], reverse=True)
+
+
+def _choose_thread_stage(entries):
+    width, height = auto.screenshot.size
+    if scroll_bar := auto.find_element("luxcavation/thread_scroll_bar.png"):
+        auto.mouse_drag_down(*scroll_bar, reverse=2)
+    else:
+        x, y = entries[0]
+        auto.mouse_drag(x, y, drag_time=0.45, dy=-int(height * 0.38), move_back=False)
+    for _ in range(10):
+        auto.mouse_to_blank()
+        if auto.take_screenshot() is not None and (entries := _thread_stage_entries()):
+            break
+        # The last page can be entirely locked, so backtrack in overlapping steps.
+        auto.mouse_drag(int(width * 0.57), int(height * 0.48), drag_time=0.45,
+                        dy=int(height * 0.14), move_back=False)
+    else:
+        raise cannotOperateGameError("纽本关卡列表没有识别到可用入口")
+
+    for x, y in entries:
+        stage_level = _selected_level("thread", (x, y))
+        log.debug(f"纽本尝试关卡：等级 {stage_level or '未识别'}")
+        # The cost icon anchors the row; Enter is centered above it.
+        auto.mouse_click(x + round(width * 0.008), y - round(height * 0.05))
+        sleep(0.3)
+        auto.mouse_to_blank()
+        for _ in range(4):
+            if auto.find_element("teams/identify_assets.png", model="clam", take_screenshot=True):
+                return stage_level
+        if not _thread_stage_entries():
+            raise cannotOperateGameError("纽本点击后未验证编队界面")
+    raise cannotOperateGameError("纽本关卡入口未能进入编队")
+
+
 def thread_luxcavation(combat_count: int = 1):
-    def _click_level_targets(level: list, log_prefix: str) -> bool:
-        for lv_idx, lv in enumerate(level):
-            for retry in range(3):
-                log.debug(f"{log_prefix}尝试第 {lv_idx + 1} 关 (x={lv[0]}, y={lv[1]}), 第 {retry + 1}/3 次")
-                auto.mouse_click(lv[0], lv[1])
-                sleep(1)
-                auto.mouse_to_blank()
-                for _ in range(3):
-                    if auto.find_element("teams/identify_assets.png", take_screenshot=True) or auto.find_element(
-                            "home/first_prompt_assets.png", model="clam", take_screenshot=True
-                    ):
-                        log.debug(f"{log_prefix}第 {lv_idx + 1} 关点击成功，已进入编队界面")
-                        return True
-            log.debug(f"{log_prefix}第 {lv_idx + 1} 关 3 次尝试均未进入编队，降级尝试下一关")
-        return False
     loop_count = 30
+    enter_attempts = 0
     continuous_combat_set = False
     auto.model = "clam"
     for _ in range(60):
-        # 自动截图
         if auto.take_screenshot() is None:
             continue
-        if auto.find_element("teams/identify_assets.png"):
-            break
-        if thread_enter := auto.find_element("luxcavation/thread_enter_up80_assets.png"):
-            scale = cfg.set_win_size / 1440
-            # 纽本连战次数框位于外层纺锤卡片，需在进入关卡列表前设置。
+        if auto.find_element("teams/identify_assets.png", model="clam"):
+            return None
+        if auto.find_element("luxcavation/thread_scroll_bar.png", model="clam"):
+            if entries := _thread_stage_entries():
+                return _choose_thread_stage(entries)
+        if auto.find_element("luxcavation/thread_enter_up80_assets.png", model="clam"):
+            # The door icon is the Enter button. The reward icon above it is
+            # only an anchor; clicking an estimate can miss the button.
+            enter = auto.find_element("luxcavation/thread_enter_assets.png", threshold=0.87, model="clam")
+            if not enter or enter_attempts >= 3:
+                raise cannotOperateGameError("纽本未能确认 Enter 或关卡列表，已停止重试")
             if combat_count > 1 and not continuous_combat_set:
                 if not _prepare_continuous_combat_count(combat_count, "Thread"):
-                    log.debug("纽本连续战斗设置失败，重新检测")
-                    continue
+                    raise cannotOperateGameError("纽本连续战斗设置失败")
                 continuous_combat_set = True
-            auto.mouse_click(thread_enter[0], thread_enter[1] + 80 * scale)
-            # 关卡列表弹出后光标正停在最下面一行上，悬停变深色会让模板匹配漏掉它；之后的拖动会把光标移回原处。
+            enter_attempts += 1
+            log.debug(f"纽本点击 Enter，第 {enter_attempts}/3 次")
+            # Aim inside the button label, rather than at the tiny icon on its edge.
+            auto.mouse_click(enter[0] + round(auto.screenshot.width * 0.023), enter[1])
+            sleep(0.3)
             auto.mouse_to_blank()
-            sleep(0.5)
-            if pos := auto.find_element("luxcavation/thread_consume.png", take_screenshot=True):
-                if scroll_bar := auto.find_element("luxcavation/thread_scroll_bar.png"):
-                    auto.mouse_drag_down(scroll_bar[0], scroll_bar[1], reverse=2)
-                else:
-                    log.debug("未找到滚动条，通过滑动下滑")
-                    auto.mouse_drag_down(pos[0], pos[1], reverse=-2)
-
-                level = auto.find_element(
-                    "luxcavation/thread_consume.png",
-                    find_type="image_with_multiple_targets",
-                    take_screenshot=True,
-                )
-                # 只识别右半屏幕
-                min_x = cfg.set_win_size / 2
-                level = sorted([(x, y) for x, y in level if x >= min_x], key=lambda p: p[1], reverse=True)
-                if level:
-                    log.debug(f"纽本检测到 {len(level)} 个关卡入口: {level}")
-                    _click_level_targets(level, "纽本")
-                else:
-                    # 处理下方所有关卡未解锁的情况
-                    level = None
-                    slide_times = 0
-                    x = int(1300 * scale)
-                    y = int(960 * scale)
-                    dy = int(200 * scale)
-
-                    while not level:
-                        auto.mouse_drag(x, y, drag_time=0.5, dy=dy)
-                        level = auto.find_element(
-                            "luxcavation/thread_consume.png",
-                            find_type="image_with_multiple_targets",
-                            take_screenshot=True,
-                        )
-                        if level:
-                            min_x = cfg.set_win_size / 2
-                            level = sorted([(x, y) for x, y in level if x >= min_x], key=lambda p: p[1], reverse=True)
-                        else:
-                            level = []
-                        if level:
-                            break
-                        slide_times += 1
-                        if slide_times > 10:
-                            break
-                    if not level:
-                        continue
-
-                    log.debug(f"纽本(滑动后)检测到 {len(level)} 个关卡入口: {level}")
-                    _click_level_targets(level, "纽本(滑动后)")
-
-            else:
-                log.debug("纽本未找到关卡消耗锚点")
+            for _ in range(3):
+                if auto.take_screenshot() is not None and (entries := _thread_stage_entries()):
+                    return _choose_thread_stage(entries)
             continue
         if auto.click_element("luxcavation/thread_assets.png"):
             sleep(0.5)
@@ -308,8 +305,6 @@ def thread_luxcavation(combat_count: int = 1):
                 auto.find_element("home/back_assets.png", model="normal")
                 or auto.find_element("home/back2_assets.png", model="normal")
             )
-            and not auto.find_element("luxcavation/thread_enter_up80_assets.png")
-            and not auto.find_element("luxcavation/thread_consume.png")
         ):
             auto.key_press("esc")
             continue
@@ -339,5 +334,4 @@ def thread_luxcavation(combat_count: int = 1):
             auto.model = "aggressive"
         if loop_count < 0:
             raise cannotOperateGameError("无法进入纽本，取消本次任务")
-    else:
-        raise cannotOperateGameError("纽本导航重试超限，取消本次任务")
+    raise cannotOperateGameError("纽本导航重试超限，取消本次任务")

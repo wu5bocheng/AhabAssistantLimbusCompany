@@ -640,7 +640,7 @@ class FarmingInterfaceLeft(QWidget):
             mediator.tasks_warning.emit()
             return False
 
-    def start_and_stop_tasks(self, *, mirror_limit: int | None = None):
+    def start_and_stop_tasks(self, *, mirror_limit: int | None = None, lux_request: tuple[str, int] | None = None):
         # 设置按下启动与停止按钮时，其他模块的启用与停用
         current_text = self.link_start_button.get_text()
         if current_text == "Link Start!":
@@ -649,12 +649,12 @@ class FarmingInterfaceLeft(QWidget):
                 log.warning("图式构筑正在运行，请先停止后再启动主任务")
                 return
             # 启动前检查设置，防呆
-            if self.check_setting() is False:
+            if lux_request is None and self.check_setting() is False:
                 return
             self.link_start_button.set_text("S t o p !")
             self.sync_pause_resume_button()
             self._disable_setting(self.parent())
-            self.create_and_start_script(mirror_limit=mirror_limit)
+            self.create_and_start_script(mirror_limit=mirror_limit, lux_request=lux_request)
         else:
             if cfg.set_reduce_miscontact and cfg.simulator is False:
                 # 手动停止时仍需恢复游戏窗口，但这里不再要求抢前台。
@@ -693,7 +693,7 @@ class FarmingInterfaceLeft(QWidget):
                 auto.clear_img_cache()
             mediator.mirror_bar_kill_signal.emit()
 
-    def start_tasks_from_command(self, *, mirror_limit: int | None = None):
+    def start_tasks_from_command(self, *, mirror_limit: int | None = None, lux_request: tuple[str, int] | None = None):
         """Start a command/scheduled task without toggling a running task to stop."""
         if self.my_script is not None and self.my_script.isRunning():
             log.warning("收到命令行或定时启动请求，但已有脚本正在运行，本次启动请求已安全跳过")
@@ -701,7 +701,7 @@ class FarmingInterfaceLeft(QWidget):
         if self.link_start_button.get_text() != "Link Start!":
             log.warning("启动按钮状态与脚本线程不一致，已恢复为空闲状态后继续定时启动")
             self._on_script_finished()
-        self.start_and_stop_tasks(mirror_limit=mirror_limit)
+        self.start_and_stop_tasks(mirror_limit=mirror_limit, lux_request=lux_request)
 
     def _on_script_finished(self):
         # 自然结束只做 UI 收尾；不要复用“手动停止”入口，否则会重复触发窗口清理。
@@ -760,7 +760,7 @@ class FarmingInterfaceLeft(QWidget):
                 # 递归处理子部件的子部件（如布局中的嵌套控件）
                 self._enable_setting(child)
 
-    def create_and_start_script(self, *, mirror_limit: int | None = None):
+    def create_and_start_script(self, *, mirror_limit: int | None = None, lux_request: tuple[str, int] | None = None):
         try:
             msg = "开始进行所有任务"
             log.info(msg)
@@ -768,7 +768,7 @@ class FarmingInterfaceLeft(QWidget):
                 log.info(f"AALC_MIRROR_RESUME_V1 {mirror_limit}")
             ui_log_dispatcher.clear()
             # 启动脚本线程
-            self.my_script = my_script_task(mirror_limit=mirror_limit)
+            self.my_script = my_script_task(mirror_limit=mirror_limit, lux_request=lux_request)
             # 设置脚本线程为守护(当程序被关闭，一起停止)
             self.my_script.daemon = True
             self.my_script.finished.connect(mediator.script_finished.emit)

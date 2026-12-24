@@ -11,6 +11,7 @@ from module.daily_lux_ledger import DailyLuxLedger
 from module.decorator.decorator import begin_and_finish_time_log
 from module.game_and_screen import game_process, screen
 from module.logger import log
+from module.lux_run import MAX_LUX_RUNS, LuxOutcome, LuxResult
 from module.mirror_resume import MAX_MIRROR_ROUNDS, safe_mirror_profile
 from module.my_error.my_error import cannotOperateGameError, unableToFindTeamError
 from module.platform_compat import IS_LINUX, IS_WINDOWS
@@ -27,100 +28,89 @@ from tasks.base.retry_monitor import retry_monitor
 from tasks.base.task_hooks import TaskHooks, get_task_hooks
 from tasks.battle import battle
 from tasks.daily.get_prize import get_mail_prize, get_pass_prize
+from tasks.daily.lux_evidence import CONFIRM, preserve_result
 from tasks.daily.luxcavation import EXP_luxcavation, thread_luxcavation
 from tasks.mirror.mirror import Mirror
 from tasks.teams.team_formation import select_battle_team
 from utils.path_manager import path_manager
 from utils.utils import calculate_the_teams, check_hard_mirror_time, get_day_of_week
 
-
 DAILY_LUX_BUDGET_V1 = True
 
 
-@begin_and_finish_time_log(task_name="一次经验本")
-# 一次经验本的过程
-def onetime_EXP_process(combat_count: int = 1, *, ledger=None, target=None):
-    if cfg.targeted_teaming_EXP:
-        team = cfg.get_value(f"EXP_day_{calculate_the_teams()}")
+LUX_LABELS = {"EXP": "经验本", "thread": "纽本"}
+
+
+def _run_lux_once(kind, index, total, *, ledger=None):
+    label = LUX_LABELS[kind]
+    log.info(f"开始执行 一次{label}")
+    if kind == "EXP":
+        team = cfg.get_value(f"EXP_day_{calculate_the_teams()}") if cfg.targeted_teaming_EXP else cfg.daily_teams
+        navigate = EXP_luxcavation
     else:
-        team = cfg.daily_teams
-    EXP_luxcavation(combat_count)
-    if not select_battle_team(team):
-        raise unableToFindTeamError(f"无法验证经验本队伍 # {team}")
-    if ledger is not None:
-        if combat_count != 1:
-            raise ValueError("Daily budget requires individually verified battles")
-        token = ledger.reserve("EXP", target)
-        if token is None:
-            back_init_menu()
-            return False
-        confirmed = False
+        team = cfg.get_value(f"thread_day_{get_day_of_week()}") if cfg.targeted_teaming_thread else cfg.daily_teams
+        navigate = thread_luxcavation
+    token = None
+    level = None
 
-        def settle(reward):
-            nonlocal confirmed
-            if reward is None or reward == "EXP":
-                # The reserved stage and normal combat settlement identify
-                # the spent quota; reward icons are optional corroboration.
-                ledger.confirm(token, "EXP")
-                confirmed = True
-                if reward is None:
-                    log.info("已识别普通战斗结算，按已预约的日常刷本次数记录")
+    def reserve():
+        nonlocal token
+        if ledger is None:
+            return True
+        token = ledger.reserve(kind, total)
+        return token is not None
 
-        if battle.to_battle() is False:
-            raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
-        battle.fight(combat_count=1, on_lux_settlement=settle)
-        if not confirmed:
-            raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
-    else:
-        if battle.to_battle() is False:
-            return False
-        battle.fight(combat_count=combat_count)
-    back_init_menu()
-    make_enkephalin_module()
-    return True
+    try:
+        level = navigate(1)
+        if not select_battle_team(team):
+            raise unableToFindTeamError(f"未验证队伍 #{team}")
+        log.info(f"{label} {index}/{total}：等级 {level or '未识别'}，已选择队伍 #{team}")
+        if not battle.to_lux_battle(reserve):
+            result = preserve_result(kind, LuxOutcome.UNKNOWN, "未确认开始出战")
+        else:
+            result = battle.fight(lux_kind=kind)
+            if not isinstance(result, LuxResult):
+                result = preserve_result(kind, LuxOutcome.UNKNOWN, "没有收到副本结算结果")
+    except (cannotOperateGameError, unableToFindTeamError) as exc:
+        result = preserve_result(kind, LuxOutcome.UNKNOWN, str(exc))
+
+    if token and result.outcome in (LuxOutcome.VICTORY, LuxOutcome.DEFEAT):
+        ledger.record(token, kind, result.outcome)
+    status = {
+        LuxOutcome.VICTORY: "胜利", LuxOutcome.DEFEAT: "失败", LuxOutcome.UNKNOWN: "未确认",
+    }[result.outcome]
+    log.info(
+        f"刷本结算：{label} {index}/{total}，等级 {level or '未识别'}，队伍 #{team}，"
+        f"{status}（{result.reason}），截图 {result.screenshot or '未保存'}"
+    )
+    if result.outcome is LuxOutcome.VICTORY:
+        if not auto.click_element(CONFIRM, model="clam"):
+            log.warning("已记录胜利，但未确认点击结算按钮")
+        log.info(f"结束执行 一次{label}")
+    return result
 
 
-@begin_and_finish_time_log(task_name="一次纽本")
-# 一次纽本的过程
-def onetime_thread_process(combat_count: int = 1, *, ledger=None, target=None):
-    if cfg.targeted_teaming_thread:
-        team = cfg.get_value(f"thread_day_{get_day_of_week()}")
-    else:
-        team = cfg.daily_teams
-    thread_luxcavation(combat_count)
-    if not select_battle_team(team):
-        raise unableToFindTeamError(f"无法验证纽本队伍 # {team}")
-    if ledger is not None:
-        if combat_count != 1:
-            raise ValueError("Daily budget requires individually verified battles")
-        token = ledger.reserve("thread", target)
-        if token is None:
-            back_init_menu()
-            return False
-        confirmed = False
-
-        def settle(reward):
-            nonlocal confirmed
-            if reward is None or reward == "thread":
-                # The reserved stage and normal combat settlement identify
-                # the spent quota; reward icons are optional corroboration.
-                ledger.confirm(token, "thread")
-                confirmed = True
-                if reward is None:
-                    log.info("已识别普通战斗结算，按已预约的日常刷本次数记录")
-
-        if battle.to_battle() is False:
-            raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
-        battle.fight(combat_count=1, on_lux_settlement=settle)
-        if not confirmed:
-            raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
-    else:
-        if battle.to_battle() is False:
-            return False
-        battle.fight(combat_count=combat_count)
-    back_init_menu()
-    make_enkephalin_module()
-    return True
+def _run_lux_only(kind, total):
+    label = LUX_LABELS[kind]
+    log.info(f"开始单独刷{label}：计划 {total} 次")
+    if auto.take_screenshot() is None or any(
+        auto.find_element(marker, model="clam") for marker in (
+            CONFIRM, "battle/turn_assets.png", "battle/pause_assets.png", "battle/dead_all.png",
+        )
+    ):
+        raise cannotOperateGameError("未确认游戏空闲，请先处理当前战斗或结算")
+    if not back_init_menu(allow_restart=False):
+        raise cannotOperateGameError("未能返回游戏主界面")
+    wins = 0
+    for index in range(1, total + 1):
+        result = _run_lux_once(kind, index, total)
+        if result.outcome is not LuxOutcome.VICTORY:
+            log.warning(f"单独刷{label}中止：确认胜利 {wins}/{total}，第 {index} 次结果为 {result.outcome}")
+            raise cannotOperateGameError(f"{label}第 {index} 次未确认获胜，保留现场")
+        wins += 1
+        if index < total and not back_init_menu(allow_restart=False):
+            raise cannotOperateGameError(f"{label}已确认胜利 {wins}/{total}，无法返回主界面续刷")
+    log.info(f"单独刷{label}结束：确认胜利 {wins}/{total}")
 
 
 @begin_and_finish_time_log(task_name="一次镜牢")
@@ -304,20 +294,20 @@ def Daily_task_wrapper(get_reward=None, *, ledger=None):
             active_ledger.reconcile_existing(get_reward)
         back_init_menu()
         make_enkephalin_module()
-        for kind, label, target, process in (
-            ("EXP", "经验本", cfg.set_EXP_count, onetime_EXP_process),
-            ("thread", "纽本", cfg.set_thread_count, onetime_thread_process),
-        ):
-            # Intentionally use single battles: a partial continuous batch cannot
-            # reliably be counted from the final rewards screen.
+        for kind, target in (("EXP", cfg.set_EXP_count), ("thread", cfg.set_thread_count)):
+            label = LUX_LABELS[kind]
             for _ in range(target):
-                completed, pending = active_ledger.progress(kind)
-                if completed + pending >= target:
+                won, defeated, unverified = active_ledger.tally(kind)
+                used = won + defeated + unverified
+                if used >= target:
                     break
-                if not process(1, ledger=active_ledger, target=target):
-                    break
-            completed, pending = active_ledger.progress(kind)
-            log.info(f"每日{label}进度：{completed}/{target}，待确认 {pending}（不自动重复）")
+                result = _run_lux_once(kind, used + 1, target, ledger=active_ledger)
+                if result.outcome is not LuxOutcome.VICTORY:
+                    raise cannotOperateGameError(f"{label}未确认胜利，保留现场和已预约次数")
+                back_init_menu()
+                make_enkephalin_module()
+            won, defeated, unverified = active_ledger.tally(kind)
+            log.info(f"每日{label}：确认胜利 {won}/{target}，失败 {defeated}，未核实 {unverified}（不自动重复）")
 
     return wrapper
 
@@ -412,13 +402,20 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
         to_get_reward()
 
 
-def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = None) -> None | int:
+def script_task(
+    hooks: TaskHooks | None = None, *, mirror_limit: int | None = None, lux_request: tuple[str, int] | None = None,
+) -> None | int:
     active_hooks = hooks or get_task_hooks()
     if mirror_limit is not None and (
         type(mirror_limit) is not int or not 1 <= mirror_limit <= MAX_MIRROR_ROUNDS or not safe_mirror_profile(cfg)
     ):
         raise cannotOperateGameError("镜牢恢复启动已拒绝：局数或当前任务配置无效")
-    if safe_mirror_profile(cfg):
+    if lux_request is not None and (
+        mirror_limit is not None or lux_request[0] not in LUX_LABELS
+        or type(lux_request[1]) is not int or not 1 <= lux_request[1] <= MAX_LUX_RUNS
+    ):
+        raise cannotOperateGameError("单独刷本请求无效")
+    if lux_request is None and safe_mirror_profile(cfg):
         log.info(f"AALC_MIRROR_BUDGET_V1 0 {mirror_budget(mirror_limit)}")
     start_time = time()
     # 获取（启动）游戏对游戏窗口进行设置
@@ -438,36 +435,39 @@ def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = No
     log.debug(f"初始化图片路径: {path_manager.pic_path}")
     retry_monitor.start()
 
-    if mirror_limit is None and cfg.resonate_with_Ahab:
+    if mirror_limit is None and lux_request is None and cfg.resonate_with_Ahab:
         Resonate_with_Ahab()
 
-    # 如果是战斗中，先处理战斗
-    ledger = daily_lux_ledger() if cfg.daily_task else None
-    if auto.click_element("battle/turn_assets.png", take_screenshot=True):
-        if ledger is not None:
-            battle.fight(on_lux_reward=ledger.reconcile_existing)
-        else:
-            battle.fight()
+    if lux_request is not None:
+        _run_lux_only(*lux_request)
+    else:
+        # 如果是战斗中，先处理战斗
+        ledger = daily_lux_ledger() if cfg.daily_task else None
+        if auto.click_element("battle/turn_assets.png", take_screenshot=True):
+            if ledger is not None:
+                battle.fight(on_lux_reward=ledger.reconcile_existing)
+            else:
+                battle.fight()
 
-    task_list = []
-    # 执行日常刷本任务
-    if cfg.daily_task:
-        task_list.append(Daily_task_wrapper(ledger=ledger))
+        task_list = []
+        # 执行日常刷本任务
+        if cfg.daily_task:
+            task_list.append(Daily_task_wrapper(ledger=ledger))
 
-    # 执行奖励领取任务
-    if cfg.get_reward:
-        task_list.append(to_get_reward)
+        # 执行奖励领取任务
+        if cfg.get_reward:
+            task_list.append(to_get_reward)
 
-    # 执行狂气换饼任务
-    if cfg.buy_enkephalin:
-        task_list.append(Buy_enkephalin)
+        # 执行狂气换饼任务
+        if cfg.buy_enkephalin:
+            task_list.append(Buy_enkephalin)
 
-    # 执行镜牢任务
-    if cfg.mirror:
-        task_list.append(lambda: Mirror_task(hooks=active_hooks, limit=mirror_limit))
+        # 执行镜牢任务
+        if cfg.mirror:
+            task_list.append(lambda: Mirror_task(hooks=active_hooks, limit=mirror_limit))
 
-    for task in task_list:
-        task()
+        for task in task_list:
+            task()
 
     if cfg.set_reduce_miscontact and not cfg.simulator:
         # 任务已结束，这里只恢复游戏窗口样式，避免把前台重新切回游戏。
@@ -483,7 +483,7 @@ def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = No
     run_time = f"{int(hours):02}:{int(minutes):02}:{int(seconds):02}"
     if active_hooks.on_task_completed is not None:
         active_hooks.on_task_completed(run_time)
-    if mirror_limit is None and cfg.resonate_with_Ahab:
+    if mirror_limit is None and lux_request is None and cfg.resonate_with_Ahab:
         Resonate_with_Ahab()
 
     should_exit_aalc = False

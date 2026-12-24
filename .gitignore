@@ -42,3 +42,5 @@ cache
 # 其他
 .worktrees
 /daily_lux.sqlite3*
+/daily_lux.sqlite3*
+/lux-evidence/

@@ -348,6 +348,19 @@ class MainWindow(FramelessWindow):
         """通过命令行参数控制程序启动行为"""
         # 初始化控制符
         log.debug(f"接收到命令行参数: {argv}")
+        if argv[1:2] in (["xp-only"], ["thread-only"]):
+            from module.lux_run import parse_lux_request
+
+            try:
+                request = parse_lux_request(argv[1:])
+            except ValueError as exc:
+                log.warning(f"单独刷本已拒绝：{exc}")
+                return
+            if self._has_running_script() or self._scheduled_start_pending or self._pending_start_commands:
+                log.warning("单独刷本已拒绝：已有任务正在运行或等待启动")
+                return
+            self.farming_interface.interface_left.start_tasks_from_command(lux_request=request)
+            return
         if argv[1:2] == ["resume-mirror"]:
             from module.mirror_resume import parse_mirror_resume, safe_mirror_profile
 

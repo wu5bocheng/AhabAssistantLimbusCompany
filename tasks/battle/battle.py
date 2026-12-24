@@ -12,6 +12,7 @@ from module.automation import auto
 from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
+from module.lux_run import LuxOutcome
 from module.ocr import ocr
 from tasks import sins
 from tasks.base.retry import retry
@@ -89,6 +90,21 @@ class Battle:
                 return False
             if click:
                 break
+
+    @staticmethod
+    def to_lux_battle(on_start):
+        """Validate the roster and send one Start. The fight verifies the transition."""
+        from tasks.teams.team_formation import prepare_lux_roster
+
+        if auto.take_screenshot() is None or not auto.find_element("teams/identify_assets.png", model="clam"):
+            return False
+        buttons = ("battle/normal_to_battle_assets.png", "battle/chaim_to_battle_assets.png")
+        button = next((name for name in buttons if auto.find_element(name, model="clam")), None)
+        if button is None or not prepare_lux_roster(button):
+            return False
+        if not on_start():
+            return False
+        return bool(auto.click_element(button, model="clam"))
 
     @staticmethod
     def wait_battle_start(on_battle_start: Callable[[], None]) -> bool:
@@ -226,6 +242,9 @@ class Battle:
         if not self.running or auto.key_press("enter") is False:
             return False
 
+        return self._wait_for_round_submission()
+
+    def _wait_for_round_submission(self) -> bool:
         deadline = time.monotonic() + 3.0
         while self.running and time.monotonic() < deadline:
             sleep(0.2)
@@ -235,6 +254,28 @@ class Battle:
                 "battle/battle_finish_confirm_assets.png"
             ):
                 return True
+        return False
+
+    def _start_lux_round(self) -> bool:
+        """Verify P+Enter; use the visible Start button if Enter didn't submit."""
+        if not self.running:
+            return False
+        auto.mouse_click_blank()
+        auto.key_press("p")
+        sleep(0.5)
+        if self._submit_prepared_round():
+            log.debug("刷本回合：已从画面确认 Enter 开战")
+            return True
+        if not self.running or auto.take_screenshot(interval=0.2) is None:
+            return False
+        if not (
+            auto.find_element("battle/turn_assets.png", model="clam")
+            or auto.find_element("battle/win_rate_card.png", model="clam")
+        ):
+            return False
+        if auto.click_element("battle/gear_right.png", model="clam"):
+            log.info("刷本回合 Enter 后未确认开战，改用画面上的开战按钮")
+            return self._wait_for_round_submission()
         return False
 
     @begin_and_finish_time_log(task_name="一次战斗")
@@ -250,7 +291,7 @@ class Battle:
         defense_for_solo_state: DefenseForSoloState | None = None,
         prioritize_skill_3=False,
         on_lux_reward: Callable[[str], None] | None = None,
-        on_lux_settlement: Callable[[str | None], None] | None = None,
+        lux_kind: str | None = None,
     ):
         chance = self.INIT_CHANCE
         waiting = self._update_wait_time()
@@ -259,7 +300,12 @@ class Battle:
         in_mirror = False
         first_battle_reward = None
         battle_observed = False
+        lux_round_failures = 0
+        settlement = None
+        settlement_frames = 0
         event_chance = 15
+        if lux_kind:
+            from tasks.daily.lux_evidence import preserve_result, read_settlement
         if defense_all_time:
             self.defense_all_time = defense_all_time
         if defense_on_turn1:
@@ -271,8 +317,10 @@ class Battle:
         start_time = time.time()
 
         def perform_battle_operation() -> None:
-            nonlocal defense_for_solo_used_this_turn, battle_observed
-            battle_observed = True
+            nonlocal defense_for_solo_used_this_turn, lux_round_failures
+            if lux_kind:
+                lux_round_failures = 0 if self._start_lux_round() else lux_round_failures + 1
+                return
             limited_defense_succeeded = self._battle_operation(
                 first_turn=first_turn,
                 defense_first_round=defense_first_round,
@@ -293,12 +341,42 @@ class Battle:
             if auto.get_restore_time() is not None:
                 start_time = max(start_time, auto.get_restore_time())
             if infinite_battle is False and check_times(start_time, timeout=900 + 300 * combat_count, logs=False):
+                if lux_kind:
+                    return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "战斗超时")
                 from tasks.base.back_init_menu import back_init_menu
 
                 back_init_menu()
                 return False
 
             total_count += 1
+
+            if lux_kind:
+                if lux_round_failures >= 3:
+                    return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "Enter 和画面开战按钮均未确认回合启动")
+                frame_settlement = read_settlement(lux_kind)
+                if frame_settlement:
+                    if not battle_observed and frame_settlement[0] is not LuxOutcome.DEFEAT:
+                        frame_settlement = LuxOutcome.UNKNOWN, "未验证进入战斗"
+                    settlement_frames = settlement_frames + 1 if frame_settlement == settlement else 1
+                    settlement = frame_settlement
+                    if settlement_frames >= (4 if settlement[0] is LuxOutcome.UNKNOWN else 2):
+                        return preserve_result(lux_kind, *settlement)
+                    sleep(0.35)
+                    continue
+                settlement = None
+                settlement_frames = 0
+                if auto.find_element("teams/identify_assets.png", model="clam"):
+                    # A disabled Start or a dismissed dialog isn't a fight.
+                    if total_count >= 5:
+                        return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "仍停留在出战编队界面")
+                if (
+                    auto.find_element("battle/turn_assets.png", model="clam")
+                    and (
+                        auto.find_element("battle/more_information_assets.png", model="clam")
+                        or auto.find_element("battle/win_rate_card.png", model="clam")
+                    )
+                ):
+                    battle_observed = True
 
             if auto.find_element("mirror/road_in_mir/legend_assets.png"):
                 if infinite_battle:
@@ -327,14 +405,15 @@ class Battle:
             # 如果正在交战过程
             if auto.find_element("battle/pause_assets.png"):
                 battle_observed = True
-                sleep(2 * waiting)  # 战斗播片中增大间隔
+                lux_round_failures = 0
+                sleep(2 * waiting)
                 chance = self.INIT_CHANCE
                 first_turn = False
                 defense_for_solo_used_this_turn = False
                 continue
 
             # 战斗失败重启
-            if auto.find_element("battle/dead_all.png"):
+            if not lux_kind and auto.find_element("battle/dead_all.png"):
                 dead_select = auto.find_element("battle/dead_all.png", find_type="image_with_multiple_targets")
                 if len(dead_select) == 3:
                     dead_select = sorted(dead_select, key=lambda y: y[1])
@@ -540,29 +619,20 @@ class Battle:
 
             # 战斗结束，进入结算页面
             normal_settlement = auto.find_element("battle/battle_finish_confirm_assets.png")
-            if normal_settlement or auto.find_element("mirror/claim_reward/battle_statistics_assets.png"):
+            if not lux_kind and (normal_settlement or auto.find_element("mirror/claim_reward/battle_statistics_assets.png")):
                 sleep(1)
                 if auto.click_element("base/leave_up_assets.png"):
                     auto.click_element("base/leave_up_confirm_assets.png")
                     continue
                 # 为某些人在副本战斗过程中启动脚本任务进行收尾
-                if self.first_battle or on_lux_reward is not None or on_lux_settlement is not None:
-                    if (
-                        auto.find_element("battle/clear_rewards_EXP_1_assets.png")
-                        or auto.find_element("battle/clear_rewards_EXP_2_assets.png")
-                        or auto.find_element("battle/clear_rewards_EXP_3_assets.png")
-                    ):
-                        first_battle_reward = "EXP"
-                    if auto.find_element("battle/clear_rewards_thread_assets.png"):
-                        first_battle_reward = "thread"
+                if self.first_battle or on_lux_reward is not None:
+                    from tasks.daily.lux_evidence import lux_reward
+
+                    matched_reward = lux_reward() if normal_settlement else None
+                    if matched_reward in ("EXP", "thread"):
+                        first_battle_reward = matched_reward
                     if first_battle_reward is not None and on_lux_reward is not None:
                         on_lux_reward(first_battle_reward)
-                # A caller that reserved a specific single Luxcavation can
-                # count its normal settlement even when reward icons changed.
-                # Unknown startup battles still require a recognized reward.
-                if (on_lux_settlement is not None and normal_settlement
-                        and battle_observed and not in_mirror and not infinite_battle):
-                    on_lux_settlement(first_battle_reward)
                 auto.click_element("battle/battle_finish_confirm_assets.png")
                 if infinite_battle:
                     continue
@@ -585,7 +655,9 @@ class Battle:
             if auto.click_element("battle/continue_assets.png"):
                 continue
                 # 如果网络波动，需要点击重试
-            if retry() is False:
+            if retry(allow_restart=not lux_kind) is False:
+                if lux_kind:
+                    return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "网络重试未恢复")
                 return False
 
             chance -= 1
@@ -600,6 +672,8 @@ class Battle:
                 break
 
         self.defense_all_time = False
+        if lux_kind:
+            return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "离开战斗或重试耗尽，没有可验证的结算")
 
         if total_count == 0:
             match_success_rate = 100

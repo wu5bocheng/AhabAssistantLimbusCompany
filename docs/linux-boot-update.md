@@ -5,3 +5,9 @@
 为新主机接入时，将 [脚本](../scripts/update_linux_release.sh) 安装到 `/usr/local/libexec/aalc-update-linux-release`，将 [一次性服务](../scripts/systemd/aalc-lab-release.service) 安装到 `/etc/systemd/system/`，将 [启动依赖](../scripts/systemd/15-tested-linux-release.conf) 安装到 `/etc/systemd/system/aalc-lab-app.service.d/`。安装到运行中的主机时，在重载 systemd 配置之前，在 `/etc/aalc-lab-release/skip-boot-id` 记录当前系统 boot ID。可在 `/etc/aalc-lab-release/queued-sha` 放入已经审核且存在于本机 Git 的提交 SHA，供下次开机或离线启动使用。
 
 Free Trial 2 上可以用 `journalctl -u aalc-lab-release.service -b` 查看本次启动选择的提交。正常回退通过在 `linux` 上提交 revert，经测试后在下一次启动生效。
+
+空闲时可在云机 AALC 目录执行 `.venv/bin/python main.py xp-only 10`（只刷 10 次经验本）
+或 `.venv/bin/python main.py thread-only 3`（只刷 3 次纽本）。次数为 1–99；
+使用日常选队设置，不改变日常次数、不换体、不扫荡。确认胜利后才进入下一次，
+遇到失败或未核实的结算会保留现场。每次日志含副本、关卡等级、队伍、结果与截图路径，
+截图保存在配置旁的 `lux-evidence/`。旧版日常计数保留占用次数，作为未核实显示。

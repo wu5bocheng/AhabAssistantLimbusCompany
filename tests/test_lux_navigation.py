@@ -1,7 +1,7 @@
 """Luxcavation navigation regressions without game or input dependencies."""
 import ast
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "tasks/daily/luxcavation.py"
 

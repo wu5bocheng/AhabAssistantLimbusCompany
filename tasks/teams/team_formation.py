@@ -1,3 +1,4 @@
+import re
 from math import ceil
 from time import sleep
 
@@ -202,7 +203,52 @@ def select_battle_team(num):
                 return False
 
 
-def deal_with_spills():
+def prepare_lux_roster(start_button):
+    """Keep the saved deployment order and verify the count before Start."""
+    from utils.image_utils import ImageUtils
+
+    scale = cfg.set_win_size / 1440
+    left, top, right, bottom = ImageUtils.get_bbox(ImageUtils.load_image(start_button))
+    count_area = (
+        max(0, int(left - 25 * scale)), max(0, int(top - 150 * scale)),
+        int(right + 25 * scale), int(bottom - 85 * scale),
+    )
+
+    def read_count():
+        if auto.take_screenshot() is None:
+            return None
+        texts = auto.get_text_from_screenshot(count_area)
+        counts = {
+            (int(n), int(limit))
+            for text in texts
+            for n, limit in re.findall(r"(?<!\d)(\d{1,2})\s*[/／]\s*(\d{1,2})(?!\d)", text)
+            if 0 <= int(n) <= 12 and 1 <= int(limit) <= 12
+        }
+        return counts.pop() if len(counts) == 1 else None
+
+    for _ in range(3):
+        if counts := read_count():
+            break
+    else:
+        log.warning("刷本编队：未能读取出战人数，取消开战")
+        return False
+
+    selected, limit = counts
+    log.info(f"刷本编队：保存的出战人数 {selected}/{limit}")
+    if selected > limit:
+        removed = deal_with_spills(counts=counts)
+        log.info(f"刷本编队：尝试取消出战顺序 {removed}")
+        for _ in range(3):
+            if updated := read_count():
+                if updated == (limit, limit):
+                    log.info(f"刷本编队：已验证出战人数 {limit}/{limit}")
+                    return True
+        log.warning("刷本编队：缩编后未验证达到关卡上限，取消开战")
+        return False
+    return selected > 0
+
+
+def deal_with_spills(*, counts=None):
     import cv2
     import numpy as np
 
@@ -226,22 +272,21 @@ def deal_with_spills():
     y_off = (300 - h) // 2
     x_off = (300 - w) // 2
     background[y_off : y_off + h, x_off : x_off + w] = mask
+    removed = []
     try:
-        result = ocr.run(background)
-        ocr_result = [result.txts[i] for i in range(len(result.txts))]
-        ocr_result = "".join(ocr_result)
-        log.debug(f"对于配队人数OCR得到：{ocr_result}")
-        if "/" in ocr_result:
-            result = ocr_result.split("/")
-            result = [i.strip() for i in result]
-            import re
-
-            now = int(re.sub(r"\D", "", result[-2]))
-            max = int(re.sub(r"\D", "", result[-1]))
+        if counts is None:
+            result = ocr.run(background)
+            ocr_result = "".join(result.txts or [])
+            log.debug(f"对于配队人数OCR得到：{ocr_result}")
+            if match := re.search(r"(\d{1,2})\s*/\s*(\d{1,2})", ocr_result):
+                counts = int(match[1]), int(match[2])
+        if counts:
+            now, max = counts
             if now > max:
                 all_selected = auto.find_element("teams/selected.png", find_type="image_with_multiple_targets")
                 kernel = np.ones((3, 3), np.uint8)
-                for selected in all_selected:
+                candidates = {}
+                for selected in all_selected or []:
                     try:
                         order_bbox = (
                             selected[0] - 40 * scale,
@@ -268,12 +313,20 @@ def deal_with_spills():
                             result = ocr.run(background2)
                             ocr_result = [result.txts[i] for i in range(len(result.txts))]
                             ocr_result = "".join(ocr_result)
-                        if int(ocr_result) > max:
-                            auto.mouse_click(selected[0], selected[1])
+                        order = int(ocr_result)
+                        if max < order <= now:
+                            candidates.setdefault(order, []).append(selected)
                     except:
                         continue
+                # Read all portraits before clicking, then remove the end first.
+                if all(len(candidates.get(order, ())) == 1 for order in range(max + 1, now + 1)):
+                    for order in range(now, max, -1):
+                        if auto.mouse_click(*candidates[order][0]) is False:
+                            break
+                        removed.append(order)
     except:
         pass
+    return removed
 
 
 @begin_and_finish_time_log(task_name="检查队伍剩余战斗力")
