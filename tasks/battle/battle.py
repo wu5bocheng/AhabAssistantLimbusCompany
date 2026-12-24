@@ -250,6 +250,7 @@ class Battle:
         defense_for_solo_state: DefenseForSoloState | None = None,
         prioritize_skill_3=False,
         on_lux_reward: Callable[[str], None] | None = None,
+        on_lux_settlement: Callable[[str | None], None] | None = None,
     ):
         chance = self.INIT_CHANCE
         waiting = self._update_wait_time()
@@ -257,6 +258,7 @@ class Battle:
         fail_count = 0
         in_mirror = False
         first_battle_reward = None
+        battle_observed = False
         event_chance = 15
         if defense_all_time:
             self.defense_all_time = defense_all_time
@@ -269,7 +271,8 @@ class Battle:
         start_time = time.time()
 
         def perform_battle_operation() -> None:
-            nonlocal defense_for_solo_used_this_turn
+            nonlocal defense_for_solo_used_this_turn, battle_observed
+            battle_observed = True
             limited_defense_succeeded = self._battle_operation(
                 first_turn=first_turn,
                 defense_first_round=defense_first_round,
@@ -323,6 +326,7 @@ class Battle:
 
             # 如果正在交战过程
             if auto.find_element("battle/pause_assets.png"):
+                battle_observed = True
                 sleep(2 * waiting)  # 战斗播片中增大间隔
                 chance = self.INIT_CHANCE
                 first_turn = False
@@ -535,15 +539,14 @@ class Battle:
                 sleep(0.15)
 
             # 战斗结束，进入结算页面
-            if auto.find_element("battle/battle_finish_confirm_assets.png") or auto.find_element(
-                "mirror/claim_reward/battle_statistics_assets.png"
-            ):
+            normal_settlement = auto.find_element("battle/battle_finish_confirm_assets.png")
+            if normal_settlement or auto.find_element("mirror/claim_reward/battle_statistics_assets.png"):
                 sleep(1)
                 if auto.click_element("base/leave_up_assets.png"):
                     auto.click_element("base/leave_up_confirm_assets.png")
                     continue
                 # 为某些人在副本战斗过程中启动脚本任务进行收尾
-                if self.first_battle or on_lux_reward is not None:
+                if self.first_battle or on_lux_reward is not None or on_lux_settlement is not None:
                     if (
                         auto.find_element("battle/clear_rewards_EXP_1_assets.png")
                         or auto.find_element("battle/clear_rewards_EXP_2_assets.png")
@@ -554,6 +557,12 @@ class Battle:
                         first_battle_reward = "thread"
                     if first_battle_reward is not None and on_lux_reward is not None:
                         on_lux_reward(first_battle_reward)
+                # A caller that reserved a specific single Luxcavation can
+                # count its normal settlement even when reward icons changed.
+                # Unknown startup battles still require a recognized reward.
+                if (on_lux_settlement is not None and normal_settlement
+                        and battle_observed and not in_mirror and not infinite_battle):
+                    on_lux_settlement(first_battle_reward)
                 auto.click_element("battle/battle_finish_confirm_assets.png")
                 if infinite_battle:
                     continue

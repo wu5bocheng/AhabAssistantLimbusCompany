@@ -58,13 +58,17 @@ def onetime_EXP_process(combat_count: int = 1, *, ledger=None, target=None):
 
         def settle(reward):
             nonlocal confirmed
-            if reward == "EXP":
-                ledger.confirm(token, reward)
+            if reward is None or reward == "EXP":
+                # The reserved stage and normal combat settlement identify
+                # the spent quota; reward icons are optional corroboration.
+                ledger.confirm(token, "EXP")
                 confirmed = True
+                if reward is None:
+                    log.info("已识别普通战斗结算，按已预约的日常刷本次数记录")
 
         if battle.to_battle() is False:
             raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
-        battle.fight(combat_count=1, on_lux_reward=settle)
+        battle.fight(combat_count=1, on_lux_settlement=settle)
         if not confirmed:
             raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
     else:
@@ -97,13 +101,17 @@ def onetime_thread_process(combat_count: int = 1, *, ledger=None, target=None):
 
         def settle(reward):
             nonlocal confirmed
-            if reward == "thread":
-                ledger.confirm(token, reward)
+            if reward is None or reward == "thread":
+                # The reserved stage and normal combat settlement identify
+                # the spent quota; reward icons are optional corroboration.
+                ledger.confirm(token, "thread")
                 confirmed = True
+                if reward is None:
+                    log.info("已识别普通战斗结算，按已预约的日常刷本次数记录")
 
         if battle.to_battle() is False:
             raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
-        battle.fight(combat_count=1, on_lux_reward=settle)
+        battle.fight(combat_count=1, on_lux_settlement=settle)
         if not confirmed:
             raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
     else:

@@ -1,7 +1,8 @@
 """Persistent per-profile Luxcavation budget; Korean server reset is 06:00 KST.
 
-A slot is durably reserved BEFORE pressing Start. A verified rewards screen
-confirms it. Uncertain reservations are not automatically retried that day:
+A slot is durably reserved BEFORE pressing Start. A verified normal settlement
+for a known stage or matching reward screen confirms the spent quota (not
+necessarily every reward item). Uncertain reservations are not automatically retried that day:
 there is no atomic transaction between a local database and the game server.
 """
 from contextlib import contextmanager

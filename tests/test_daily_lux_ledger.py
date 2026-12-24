@@ -63,10 +63,11 @@ class DailyLedgerTests(unittest.TestCase):
         def cleanup_fail():
             raise Failure("menu")
         def fight(**kwargs):
-            kwargs["on_lux_reward"]("EXP")
+            kwargs["on_lux_settlement"](None)
         ns = dict(cfg=SimpleNamespace(targeted_teaming_EXP=False, daily_teams=1),
                   EXP_luxcavation=lambda *_: None, select_battle_team=lambda *_: True,
                   back_init_menu=cleanup_fail, make_enkephalin_module=lambda: None,
+                  log=SimpleNamespace(info=lambda *_: None),
                   cannotOperateGameError=Failure, unableToFindTeamError=Failure,
                   battle=SimpleNamespace(to_battle=lambda: True, fight=fight))
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), ns)
@@ -79,6 +80,11 @@ class DailyLedgerTests(unittest.TestCase):
             ns["onetime_EXP_process"](ledger=self.ledger, target=1)
         self.assertEqual(self.ledger.progress("EXP"), (0, 1))
         self.assertIsNone(self.ledger.reserve("EXP", 1))
+        self.today = "2026-12-26"
+        ns["battle"].fight = lambda **kwargs: kwargs["on_lux_settlement"]("thread")
+        with self.assertRaises(Failure):
+            ns["onetime_EXP_process"](ledger=self.ledger, target=1)
+        self.assertEqual(self.ledger.progress("EXP"), (0, 1))
 
     def test_wrapper_runs_only_remaining(self):
         path = ROOT / "tasks/base/script_task_scheme.py"
