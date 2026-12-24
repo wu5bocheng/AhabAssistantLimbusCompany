@@ -1,6 +1,6 @@
 """Profiles for the installed AALC desktop, invoked through a fixed SSM document."""
-import json
 import os
+import json
 import socket
 import sys
 import time
@@ -14,9 +14,15 @@ sys.path.insert(0, "/opt/aalc-discord-progress")
 def configure():
     from module.config import cfg
 
+    # Fail closed on restored hosts whose app does not implement durable daily budgets.
+    if (not Path("module/daily_lux_ledger.py").is_file()
+            or "DAILY_LUX_BUDGET_V1 = True" not in Path("tasks/base/script_task_scheme.py").read_text()):
+        raise RuntimeError("Install the daily-budget-capable AALC release before enabling the daily preset")
     # AALC's native profile ordering: dailies, rewards, refresh, mirror.
     slots = {
-        "autodaily_task": [False, True, True, False],
+        "autodaily_task": [True, True, True, False],
+        "set_EXP_count": 1,
+        "set_thread_count": 3,
         "autodaily_task_exit": [False] * 7,
         "autodaily2_task": [False, False, False, True],
         "autodaily2_task_exit": [False, False, False, False, True, False, False],
@@ -25,6 +31,7 @@ def configure():
         "set_lunacy_to_enkephalin": 2,
         "no_weekly_bonuses": 2,
         "Dr_Grandet_mode": False,
+        "mirror_use_external_2x": False,
     }
     for key, value in slots.items():
         cfg.set_value(key, value)
@@ -103,3 +110,4 @@ if __name__ == "__main__":
                 publish_wallet()
     else:
         raise SystemExit("Invalid action")
+

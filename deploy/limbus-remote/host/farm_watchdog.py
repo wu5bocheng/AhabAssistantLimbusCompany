@@ -209,8 +209,13 @@ import sys
 from ruamel.yaml import YAML
 with open(sys.argv[1], encoding="utf-8") as cfg:
     profile = YAML(typ="safe").load(cfg)
-# Only reward/refresh; no EXP/thread or mirror runs on retry.
-assert profile.get("autodaily_task") == [False, True, True, False]
+# The verified daily-budget implementation reserves slots before spending.
+from pathlib import Path
+root = Path(sys.argv[1]).parent
+assert (root / "module/daily_lux_ledger.py").is_file()
+assert "DAILY_LUX_BUDGET_V1 = True" in (root / "tasks/base/script_task_scheme.py").read_text()
+assert profile.get("autodaily_task") == [True, True, True, False]
+assert profile.get("set_EXP_count") == 1 and profile.get("set_thread_count") == 3
 assert profile.get("set_lunacy_to_enkephalin") == 2
 """
 
@@ -528,7 +533,7 @@ class Watchdog:
         since = time.time() - time.monotonic() + unit.start / 1_000_000
         if recent_user_stop(since, self.reporter.parse) or not app_python(DAILY_PROFILE, ROOT / "config.yaml"):
             return False
-        self.notify("⚠️ **日常自动恢复｜Linux**\n尝试一次重启游戏并重跑已校验的日常预设（不含经验本、纽本和镜牢）。")
+        self.notify("⚠️ **日常自动恢复｜Linux**\n尝试一次重启游戏并重跑已校验的日常预设（仅补未占用的经验本、纽本额度，不刷镜牢）。")
         if not guard():
             return False
         temp = DAILY_LEDGER.with_suffix(".next")
@@ -635,4 +640,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

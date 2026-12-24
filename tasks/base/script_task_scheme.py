@@ -7,6 +7,7 @@ from playsound3 import playsound
 
 from module.automation import auto
 from module.config import TeamSetting, cfg
+from module.daily_lux_ledger import DailyLuxLedger
 from module.decorator.decorator import begin_and_finish_time_log
 from module.game_and_screen import game_process, screen
 from module.logger import log
@@ -33,9 +34,12 @@ from utils.path_manager import path_manager
 from utils.utils import calculate_the_teams, check_hard_mirror_time, get_day_of_week
 
 
+DAILY_LUX_BUDGET_V1 = True
+
+
 @begin_and_finish_time_log(task_name="一次经验本")
 # 一次经验本的过程
-def onetime_EXP_process(combat_count: int = 1):
+def onetime_EXP_process(combat_count: int = 1, *, ledger=None, target=None):
     if cfg.targeted_teaming_EXP:
         team = cfg.get_value(f"EXP_day_{calculate_the_teams()}")
     else:
@@ -43,16 +47,38 @@ def onetime_EXP_process(combat_count: int = 1):
     EXP_luxcavation(combat_count)
     if not select_battle_team(team):
         raise unableToFindTeamError(f"无法验证经验本队伍 # {team}")
-    if battle.to_battle() is False:
-        return False
-    battle.fight(combat_count=combat_count)
+    if ledger is not None:
+        if combat_count != 1:
+            raise ValueError("Daily budget requires individually verified battles")
+        token = ledger.reserve("EXP", target)
+        if token is None:
+            back_init_menu()
+            return False
+        confirmed = False
+
+        def settle(reward):
+            nonlocal confirmed
+            if reward == "EXP":
+                ledger.confirm(token, reward)
+                confirmed = True
+
+        if battle.to_battle() is False:
+            raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
+        battle.fight(combat_count=1, on_lux_reward=settle)
+        if not confirmed:
+            raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
+    else:
+        if battle.to_battle() is False:
+            return False
+        battle.fight(combat_count=combat_count)
     back_init_menu()
     make_enkephalin_module()
+    return True
 
 
 @begin_and_finish_time_log(task_name="一次纽本")
 # 一次纽本的过程
-def onetime_thread_process(combat_count: int = 1):
+def onetime_thread_process(combat_count: int = 1, *, ledger=None, target=None):
     if cfg.targeted_teaming_thread:
         team = cfg.get_value(f"thread_day_{get_day_of_week()}")
     else:
@@ -60,11 +86,33 @@ def onetime_thread_process(combat_count: int = 1):
     thread_luxcavation(combat_count)
     if not select_battle_team(team):
         raise unableToFindTeamError(f"无法验证纽本队伍 # {team}")
-    if battle.to_battle() is False:
-        return False
-    battle.fight(combat_count=combat_count)
+    if ledger is not None:
+        if combat_count != 1:
+            raise ValueError("Daily budget requires individually verified battles")
+        token = ledger.reserve("thread", target)
+        if token is None:
+            back_init_menu()
+            return False
+        confirmed = False
+
+        def settle(reward):
+            nonlocal confirmed
+            if reward == "thread":
+                ledger.confirm(token, reward)
+                confirmed = True
+
+        if battle.to_battle() is False:
+            raise cannotOperateGameError("日常刷本进战状态不明，已保留当天次数，避免重复消耗")
+        battle.fight(combat_count=1, on_lux_reward=settle)
+        if not confirmed:
+            raise cannotOperateGameError("日常刷本未识别到对应结算，已保留当天次数，避免重复消耗")
+    else:
+        if battle.to_battle() is False:
+            return False
+        battle.fight(combat_count=combat_count)
     back_init_menu()
     make_enkephalin_module()
+    return True
 
 
 @begin_and_finish_time_log(task_name="一次镜牢")
@@ -235,47 +283,33 @@ def _get_game_rendering_scale() -> int | None:
     return None
 
 
-def _batch_combat(process_fn, times, max_times):
-    """按 max_times 分批执行战斗"""
-    if times <= 0:
-        return
-    if times > max_times:
-        once = max_times
-        total = times // max_times
-        last = times % max_times
-    else:
-        once = times
-        total = 0
-        last = times
-    for _ in range(total):
-        process_fn(once)
-    if last > 0:
-        process_fn(last)
+def daily_lux_ledger():
+    return DailyLuxLedger(cfg.config_path.with_name("daily_lux.sqlite3"))
 
 
-def _single_combat_run(exp_times, thread_times):
-    for _ in range(exp_times):
-        onetime_EXP_process()
-    for _ in range(thread_times):
-        onetime_thread_process()
-
-
-def Daily_task_wrapper(get_reward=None):
+def Daily_task_wrapper(get_reward=None, *, ledger=None):
     def wrapper():
+        active_ledger = ledger if ledger is not None else daily_lux_ledger()
+        # Existing battle recovery is recorded at the rewards screen in script_task.
+        # The legacy parameter remains compatible for other callers.
+        if get_reward in ("EXP", "thread"):
+            active_ledger.reconcile_existing(get_reward)
         back_init_menu()
         make_enkephalin_module()
-        exp_times = cfg.set_EXP_count
-        if get_reward and get_reward == "EXP":
-            exp_times -= 1
-        thread_times = cfg.set_thread_count
-        if get_reward and get_reward == "thread":
-            thread_times -= 1
-        if cfg.config.use_continuous_combat and cfg.use_continuous_combat_select > 0:
-            max_times = cfg.use_continuous_combat_select
-            _batch_combat(onetime_EXP_process, exp_times, max_times)
-            _batch_combat(onetime_thread_process, thread_times, max_times)
-        else:
-            _single_combat_run(exp_times, thread_times)
+        for kind, label, target, process in (
+            ("EXP", "经验本", cfg.set_EXP_count, onetime_EXP_process),
+            ("thread", "纽本", cfg.set_thread_count, onetime_thread_process),
+        ):
+            # Intentionally use single battles: a partial continuous batch cannot
+            # reliably be counted from the final rewards screen.
+            for _ in range(target):
+                completed, pending = active_ledger.progress(kind)
+                if completed + pending >= target:
+                    break
+                if not process(1, ledger=active_ledger, target=target):
+                    break
+            completed, pending = active_ledger.progress(kind)
+            log.info(f"每日{label}进度：{completed}/{target}，待确认 {pending}（不自动重复）")
 
     return wrapper
 
@@ -400,14 +434,17 @@ def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = No
         Resonate_with_Ahab()
 
     # 如果是战斗中，先处理战斗
-    get_reward = None
+    ledger = daily_lux_ledger() if cfg.daily_task else None
     if auto.click_element("battle/turn_assets.png", take_screenshot=True):
-        get_reward = battle.fight()
+        if ledger is not None:
+            battle.fight(on_lux_reward=ledger.reconcile_existing)
+        else:
+            battle.fight()
 
     task_list = []
     # 执行日常刷本任务
     if cfg.daily_task:
-        task_list.append(Daily_task_wrapper(get_reward=get_reward))
+        task_list.append(Daily_task_wrapper(ledger=ledger))
 
     # 执行奖励领取任务
     if cfg.get_reward:
@@ -463,3 +500,4 @@ def script_task(hooks: TaskHooks | None = None, *, mirror_limit: int | None = No
     if should_exit_aalc:
         return 0
     return None
+

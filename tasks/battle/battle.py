@@ -249,6 +249,7 @@ class Battle:
         combat_count=1,
         defense_for_solo_state: DefenseForSoloState | None = None,
         prioritize_skill_3=False,
+        on_lux_reward: Callable[[str], None] | None = None,
     ):
         chance = self.INIT_CHANCE
         waiting = self._update_wait_time()
@@ -542,7 +543,7 @@ class Battle:
                     auto.click_element("base/leave_up_confirm_assets.png")
                     continue
                 # 为某些人在副本战斗过程中启动脚本任务进行收尾
-                if self.first_battle:
+                if self.first_battle or on_lux_reward is not None:
                     if (
                         auto.find_element("battle/clear_rewards_EXP_1_assets.png")
                         or auto.find_element("battle/clear_rewards_EXP_2_assets.png")
@@ -551,6 +552,8 @@ class Battle:
                         first_battle_reward = "EXP"
                     if auto.find_element("battle/clear_rewards_thread_assets.png"):
                         first_battle_reward = "thread"
+                    if first_battle_reward is not None and on_lux_reward is not None:
+                        on_lux_reward(first_battle_reward)
                 auto.click_element("battle/battle_finish_confirm_assets.png")
                 if infinite_battle:
                     continue
@@ -824,3 +827,4 @@ class Battle:
         except Exception:
             log.exception("集中遭遇战守备失败")
             return False
+
