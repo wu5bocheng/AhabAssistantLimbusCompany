@@ -1,8 +1,11 @@
 from time import sleep
 
+from PIL import ImageChops
+
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
+from module.my_error.my_error import cannotOperateGameError
 
 
 def _prepare_continuous_combat_count(
@@ -42,6 +45,89 @@ def _prepare_continuous_combat_count(
     return True
 
 
+# Compare card artwork, not entry-button coordinates: cards can occupy the
+# exact same positions after a horizontal page change.
+_EXP_MAX_SWIPES = 16
+_EXP_EDGE_CONFIRMATIONS = 2
+
+
+def _exp_card_signature(image, entry_y):
+    width, height = image.size
+    top = max(0, int(entry_y - 0.40 * height))
+    bottom = min(height, int(entry_y - 0.08 * height))
+    return image.convert("L").crop(
+        (int(width * 0.16), top, int(width * 0.84), bottom)
+    ).resize((96, 32))
+
+
+def _exp_same_view(previous, current):
+    histogram = ImageChops.difference(previous, current).histogram()
+    count = sum(histogram)
+    mean = sum(value * n for value, n in enumerate(histogram)) / count
+    changed = sum(histogram[13:]) / count
+    return mean <= 2.5 and changed <= 0.025
+
+
+def _exp_scroll_to_highest(initial_entries):
+    """Find the right edge, then find the first available stage if locked."""
+    entry_y = int(sorted(y for _, y in initial_entries)[len(initial_entries) // 2])
+    image = auto.screenshot
+    width, height = image.size
+    # Drag across card artwork, not the Start button or the top navigation.
+    drag_y = max(int(height * 0.18), int(entry_y - height * 0.22))
+
+    def read_view():
+        auto.mouse_to_blank()
+        sleep(0.45)
+        image = auto.take_screenshot()
+        if image is None:
+            raise cannotOperateGameError("经验本滑动后截图失败，取消选关")
+        return _exp_card_signature(image, entry_y)
+
+    def entries():
+        matches = auto.find_element(
+            "luxcavation/exp_enter.png", threshold=0.85,
+            find_type="image_with_multiple_targets",
+        )
+        return sorted(matches or [], key=lambda point: point[0], reverse=True)
+
+    previous = read_view()
+    stable = 0
+    for _ in range(_EXP_MAX_SWIPES):
+        # Swipe left to reveal later (rightward) pages.
+        auto.mouse_drag(int(width * 0.78), drag_y, drag_time=0.45,
+                        dx=-int(width * 0.53), move_back=False)
+        current = read_view()
+        stable = stable + 1 if _exp_same_view(previous, current) else 0
+        previous = current
+        if stable >= _EXP_EDGE_CONFIRMATIONS:
+            log.debug("经验本已到达最右端")
+            break
+    else:
+        raise cannotOperateGameError("经验本未能确认列表最右端，取消选关")
+
+    level = entries()
+    if level:
+        return level
+
+    # Future locked stages can occupy the entire last page. Backtrack in
+    # overlapping small steps so an unlocked stage cannot be skipped.
+    stable = 0
+    for _ in range(_EXP_MAX_SWIPES):
+        auto.mouse_drag(int(width * 0.29), drag_y, drag_time=0.45,
+                        dx=int(width * 0.24), move_back=False)
+        current = read_view()
+        level = entries()
+        if level:
+            log.debug("经验本右端关卡未解锁，已回退到最高可用关卡")
+            return level
+        stable = stable + 1 if _exp_same_view(previous, current) else 0
+        previous = current
+        if stable >= _EXP_EDGE_CONFIRMATIONS:
+            break
+    raise cannotOperateGameError("经验本找不到已解锁关卡，取消选关")
+
+
 def EXP_luxcavation(combat_count: int = 1):
     loop_count = 30
     auto.model = "clam"
@@ -63,7 +149,7 @@ def EXP_luxcavation(combat_count: int = 1):
             continue
         if auto.find_element("luxcavation/exp_enter.png", threshold=0.85, take_screenshot=True):
             if level := auto.find_element("luxcavation/exp_enter.png", find_type="image_with_multiple_targets"):
-                level = sorted(level, key=lambda x: x[0], reverse=True)
+                level = _exp_scroll_to_highest(level)
                 scale = cfg.set_win_size / 1440
                 log.debug(f"经验本检测到 {len(level)} 个关卡入口: {level}")
                 for lv_idx, lv in enumerate(level):
