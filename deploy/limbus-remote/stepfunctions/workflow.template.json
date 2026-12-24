@@ -251,7 +251,7 @@
             },
             "WaitCommand": {
               "Next": "CommandStatus",
-              "Seconds": 15,
+              "Seconds": 60,
               "Type": "Wait"
             },
             "WaitOnline": {
