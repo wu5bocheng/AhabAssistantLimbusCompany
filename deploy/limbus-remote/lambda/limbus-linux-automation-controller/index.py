@@ -198,9 +198,13 @@ def ready(job):
 def send(job):
     if job["mode"] == "power" or not matching_boot(job):
         return {"sent": False}
+    host_lifecycle = job["mode"] == "daily" and os.environ.get("HOST_DAILY_LIFECYCLE") == "enabled"
+    parameters = {"Mode": [job["mode"]]}
+    if host_lifecycle:
+        parameters["HostLifecycle"] = ["enabled"]
     res = SSM.send_command(InstanceIds=[INSTANCE], DocumentName=DOCUMENT, TimeoutSeconds=60,
-                           Parameters={"Mode": [job["mode"]]}, Comment="Limbus managed launch")
-    return {"sent": True, "commandId": res["Command"]["CommandId"]}
+                           Parameters=parameters, Comment="Limbus managed launch")
+    return {"sent": True, "commandId": res["Command"]["CommandId"], "hostLifecycle": host_lifecycle}
 
 
 def status(job, command):

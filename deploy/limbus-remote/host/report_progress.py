@@ -50,13 +50,18 @@ DISCORD_USER = re.compile(r"[1-9][0-9]{16,19}")
 
 # AALC unified farm watchdog v2
 def farm_watchdog_owns(run):
-    if not run or not (run.get("farm") or run.get("phase") == "mirror"):
+    """Fresh root heartbeat transfers stall alerts to the shared watchdog."""
+    if not run:
         return False
+    farm = run.get("farm") or run.get("phase") == "mirror"
     try:
-        beat = Path("/run/aalc-farm-watchdog/heartbeat").stat()
-        return (stat.S_ISREG(beat.st_mode) and beat.st_uid == 0 and not beat.st_mode & 0o022
-                and 0 <= time.time() - beat.st_mtime <= 60)
-    except OSError:
+        path = Path("/run/aalc-farm-watchdog/heartbeat" if farm else
+                    "/run/aalc-farm-watchdog/daily-heartbeat")
+        beat = path.stat()
+        fresh = (stat.S_ISREG(beat.st_mode) and beat.st_uid == 0 and not beat.st_mode & 0o022
+                 and 0 <= time.time() - beat.st_mtime <= 60)
+        return bool(fresh and (farm or path.read_text(encoding="ascii") == str(run["id"])))
+    except (OSError, ValueError, KeyError):
         return False
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watch an active AALC Mirror Dungeon run independently of the GUI."""
+"""Watch AALC mirror runs and managed daily jobs independently of the GUI."""
 
 import argparse
 import json
@@ -20,12 +20,16 @@ ERROR_WINDOW = 300
 ERROR_FRESH = 60
 FAILURE_FRESH = 240
 RECOVERY_TIMEOUT = 300
+DAILY_LIFECYCLE_V1 = True
+DAILY_UNIT = "aalc-managed-daily.service"
+DAILY_LEDGER = Path("/var/lib/aalc-farm-watchdog/daily-recovery.json")
 APP = "aalc-lab-app.service"
 REPORTER = "aalc-discord-progress.service"
 ROOT = Path("/opt/aalc-lab/source")
 REPORT = Path("/var/lib/aalc-discord-progress/state.json")
 LEDGER = Path("/var/lib/aalc-farm-watchdog/state.json")
 HEARTBEAT = Path("/run/aalc-farm-watchdog/heartbeat")
+DAILY_HEARTBEAT = HEARTBEAT.with_name("daily-heartbeat")
 LOG = ROOT / "logs/debugLog.log"
 PYTHON = ROOT / ".venv/bin/python"
 UNKNOWN = object()
@@ -89,8 +93,8 @@ class Stall:
         return "\n".join(labels[signal] for signal in self.signals)
 
 
-def classify(run, wall, low_cpu=None):
-    if not isinstance(run, Run) or run.paused or not run.farming:
+def classify(run, wall, low_cpu=None, managed_daily=False):
+    if not isinstance(run, Run) or run.paused or not (run.farming or managed_daily):
         return None
     if run.failed_at is not None:
         return Stall(("workflow-error",)) if 0 <= wall - run.failed_at <= FAILURE_FRESH else None
@@ -182,9 +186,9 @@ class LowCpuStreak:
         self.since = None
         self.key = None
 
-    def observe(self, now, wall, ticks, run):
+    def observe(self, now, wall, ticks, run, managed_daily=False):
         prev, self.last = self.last, (now, ticks)
-        key = run.key if run and run.farming and not run.paused else None
+        key = run.key if run and (run.farming or managed_daily) and not run.paused else None
         elapsed = now - prev[0] if prev else 0
         percent = utilization(prev[1], ticks) if prev else None
         if key is None or key != self.key or not 0 < elapsed <= 2 * INTERVAL:
@@ -199,6 +203,16 @@ class LowCpuStreak:
             return percent
         return None
 
+
+DAILY_PROFILE = """
+import sys
+from ruamel.yaml import YAML
+with open(sys.argv[1], encoding="utf-8") as cfg:
+    profile = YAML(typ="safe").load(cfg)
+# Only reward/refresh; no EXP/thread or mirror runs on retry.
+assert profile.get("autodaily_task") == [False, True, True, False]
+assert profile.get("set_lunacy_to_enkephalin") == 2
+"""
 
 CHECK_PROFILE = """
 import sys
@@ -249,6 +263,45 @@ def owns_ipc():
         return False
 
 
+@dataclass(frozen=True)
+class DailyUnit:
+    active: str
+    sub: str
+    result: str
+    start: int
+    end: int
+
+    @property
+    def running(self):
+        return self.active == "active" and self.sub == "running"
+
+    @property
+    def terminal(self):
+        return self.active == "failed" or self.active == "active" and self.sub == "exited"
+
+    def owns(self, run, wall, mono):
+        return (isinstance(run, Run) and not run.farming
+                and run.start >= wall - mono + self.start / 1_000_000 - 2)
+
+
+def daily_unit():
+    """The root-owned transient systemd service is the daily lifecycle authority."""
+    result = execute("/usr/bin/systemctl", "show", DAILY_UNIT,
+                     "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
+                     "-p", "Result", "-p", "ExecMainStartTimestampMonotonic",
+                     "-p", "ExecMainExitTimestampMonotonic", timeout=6)
+    try:
+        fields = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        if result.returncode or fields["LoadState"] != "loaded":
+            return None
+        start, end = int(fields["ExecMainStartTimestampMonotonic"]), int(fields["ExecMainExitTimestampMonotonic"])
+        if start <= 0:
+            return None
+        return DailyUnit(fields["ActiveState"], fields["SubState"], fields["Result"], start, end)
+    except (ValueError, KeyError):
+        return None
+
+
 def recent_user_stop(since, parse):
     """An explicit stop or completion takes precedence over recovery actions."""
     for path in (LOG, LOG.with_suffix(".log.1")):
@@ -279,6 +332,16 @@ def report_readiness(ready):
         os.utime(HEARTBEAT)
 
 
+def report_daily_readiness(run):
+    if run is None:
+        DAILY_HEARTBEAT.unlink(missing_ok=True)
+        return
+    temp = DAILY_HEARTBEAT.with_suffix(".next")
+    temp.write_text(str(run.id), encoding="ascii")
+    temp.chmod(0o644)
+    temp.replace(DAILY_HEARTBEAT)
+
+
 class Watchdog:
     def __init__(self, boot, reporter, *, recover=True):
         self.boot = boot
@@ -288,6 +351,7 @@ class Watchdog:
         self.streak = LowCpuStreak()
         self.acted = None
         self.suspect = None
+        self.daily_done = None
         try:
             with LEDGER.open("rb") as stream:
                 state = json.load(stream)
@@ -386,7 +450,7 @@ class Watchdog:
             raise RuntimeError("Guest shutdown request failed")
         return True
 
-    def still_stalled(self, run, stall, started):
+    def still_stalled(self, run, stall, started, managed_daily=False):
         fresh = self.snapshot()
         if not isinstance(fresh, Run) or fresh.key != run.key or recent_user_stop(started, self.reporter.parse):
             return False
@@ -398,7 +462,7 @@ class Watchdog:
                 low_cpu = stall.cpu
             elif age <= 2 * INTERVAL:
                 low_cpu = utilization(ticks, cpu_ticks())
-        return classify(fresh, time.time(), low_cpu) is not None
+        return classify(fresh, time.time(), low_cpu, managed_daily=managed_daily) is not None
 
     def act(self, run, stall):
         key = run.key
@@ -449,18 +513,93 @@ class Watchdog:
 
             self.shutdown("❌ **镜牢自动恢复失败｜Linux**\n未等到新的刷牢进度，将停止 EC2 实例。", no_takeover)
 
+    def daily_retry_available(self):
+        try:
+            return json.loads(DAILY_LEDGER.read_text()).get("boot") != self.boot
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def daily_retry(self, unit, guard):
+        if not self.recover or not self.daily_retry_available() or not guard():
+            return False
+        since = time.time() - time.monotonic() + unit.start / 1_000_000
+        if recent_user_stop(since, self.reporter.parse) or not app_python(DAILY_PROFILE, ROOT / "config.yaml"):
+            return False
+        self.notify("⚠️ **日常自动恢复｜Linux**\n尝试一次重启游戏并重跑已校验的日常预设（不含经验本、纽本和镜牢）。")
+        if not guard():
+            return False
+        temp = DAILY_LEDGER.with_suffix(".next")
+        temp.write_text(json.dumps({"boot": self.boot}), encoding="utf-8")
+        temp.replace(DAILY_LEDGER)
+        # The systemd job exclusively owns the original guest process. Restarting
+        # it terminates the old runner before starting a fresh one.
+        if execute("/usr/bin/systemctl", "stop", APP, timeout=32).returncode:
+            return False
+        if not app_python(STOP_GAME, ROOT / "module/game_and_screen/proton_session.py"):
+            return False
+        current = self.snapshot()
+        if current is UNKNOWN or isinstance(current, Run) and (
+            current.paused or not unit.owns(current, time.time(), time.monotonic())
+        ):
+            return False
+        return execute("/usr/bin/systemctl", "restart", DAILY_UNIT, timeout=32).returncode == 0
+
+    def handle_daily_terminal(self, daily, run):
+        if daily is None or not daily.terminal or daily.end <= 0 or self.daily_done == daily:
+            return False
+        if time.monotonic() - daily.end / 1_000_000 < 8:
+            return False
+
+        def guard():
+            fresh = self.snapshot()
+            if daily_unit() != daily or fresh is UNKNOWN:
+                return False
+            return fresh is None or (
+                daily.owns(fresh, time.time(), time.monotonic()) and not fresh.paused
+                and fresh.start <= time.time() - time.monotonic() + daily.end / 1_000_000
+            )
+
+        if not guard():
+            return False
+        if daily.result != "success" and self.daily_retry(daily, guard):
+            return True
+        outcome = "完成" if daily.result == "success" else "失败（无法恢复）"
+        if self.shutdown(f"日常任务{outcome}｜Linux；停止 EC2 实例。", guard):
+            self.daily_done = daily
+            return True
+        return False
+
     def step(self):
+        daily = daily_unit()
         run = self.snapshot()
+        if self.handle_daily_terminal(daily, run):
+            report_daily_readiness(None)
+            return
         report_readiness(run is not UNKNOWN)
         if run is UNKNOWN:
             run = None
         wall = time.time()
-        percent = self.streak.observe(time.monotonic(), wall, cpu_ticks(), run)
-        stall = classify(run, wall, percent)
+        managed_daily = bool(daily and daily.running and daily.owns(run, wall, time.monotonic()))
+        report_daily_readiness(run if managed_daily else None)
+        percent = self.streak.observe(time.monotonic(), wall, cpu_ticks(), run, managed_daily=managed_daily)
+        stall = classify(run, wall, percent, managed_daily=managed_daily)
         key = run.key if stall else None
         previous, self.suspect = self.suspect, key
         if stall and previous == key:
-            self.act(run, stall)
+            if managed_daily:
+                started = time.time()
+                def guard():
+                    return daily_unit() == daily and self.still_stalled(run, stall, started, managed_daily=True)
+                if self.daily_retry(daily, guard):
+                    self.suspect = None
+                elif self.acted != key and self.shutdown(
+                    "⚠️ **日常任务停滞｜Linux**\n" + stall.describe() + "\n恢复不可用，停止 EC2 实例。", guard
+                ):
+                    self.acted = key
+            else:
+                self.act(run, stall)
 
 
 def main():
@@ -483,7 +622,7 @@ def main():
         print(f"Preflight OK; mirror_active={bool(run and run.farming and not run.paused)}; "
               f"mirror_only_profile={profile}; service_owns_socket={owns_ipc()}; no alert sent.")
         return
-    print("Farm watchdog started; unified CPU, silence, progress and persistent error recovery.",
+    print("AALC watchdog started; shared farm/daily CPU, silence and progress protection.",
           flush=True)
     while True:
         try:

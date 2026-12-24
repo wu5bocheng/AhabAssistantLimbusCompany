@@ -236,6 +236,19 @@
             "SuccessfulWork": {
               "Choices": [
                 {
+                  "And": [
+                    {
+                      "Variable": "$.sent.hostLifecycle",
+                      "IsPresent": true
+                    },
+                    {
+                      "Variable": "$.sent.hostLifecycle",
+                      "BooleanEquals": true
+                    }
+                  ],
+                  "Next": "Done"
+                },
+                {
                   "Next": "Done",
                   "StringEquals": "farm",
                   "Variable": "$.job.mode"

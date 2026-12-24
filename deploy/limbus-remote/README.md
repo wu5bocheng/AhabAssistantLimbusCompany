@@ -78,3 +78,7 @@ or the deprecated webhook parameter until no active environment uses them.
 Run local regression tests with `python -m unittest discover -s tests -v` and
 `node tests/test_dashboard.cjs`. The Dashboard test uses in-memory synthetic
 Discord IDs and mocked AWS services; it does not contact live services.
+
+## Unified host lifecycle (opt-in)
+
+The command-status poll is 60 seconds; SSM readiness remains 10 seconds. Install the updated `host/farm_watchdog.py` and `host/report_progress.py` together in their existing locations, verify the watchdog, then set the automation controller environment `HOST_DAILY_LIFECYCLE=enabled` with the updated SSM document and workflow. The default is disabled. A root-owned transient `aalc-managed-daily.service` runs the same daily guest script; the watchdog detects completion and shared stall signals, retries at most once only with the verified reward/refresh-only daily profile (no EXP/thread or Mirror Dungeon), and stops the host after success or unrecoverable failure. The cloud independently enforces the one-hour daily deadline. Farm recovery remains bounded by the existing remaining-round policy. No live account identifiers or credentials are needed in source.
