@@ -226,6 +226,14 @@
 <context>
     <name>BaseCheckBox</name>
     <message>
+        <source>沿用镜牢编队和出战顺序</source>
+        <translation>Use Mirror Dungeon team and deployment order</translation>
+    </message>
+    <message>
+        <source>在镜牢队伍设置中修改编队和选人，经验本和纽本会同步使用</source>
+        <translation>EXP and Thread Luxcavations follow the formation and deployment order set in Mirror Dungeon.</translation>
+    </message>
+    <message>
         <source>单独刷牢时使用外部 2× 预设</source>
         <translation>Use the external 2× preset for Mirror Dungeon only</translation>
     </message>

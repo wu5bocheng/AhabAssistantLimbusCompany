@@ -214,6 +214,13 @@ class PageDailyTask(PageCard):
         self.team_select = LabelWithComboBox(
             QT_TRANSLATE_NOOP("LabelWithComboBox", "使用编队"), "daily_teams", all_teams
         )
+        self.follow_mirror_team = BaseCheckBox(
+            "lux_follow_mirror_team",
+            None,
+            QT_TRANSLATE_NOOP("BaseCheckBox", "沿用镜牢编队和出战顺序"),
+            center=False,
+            tips=QT_TRANSLATE_NOOP("BaseCheckBox", "在镜牢队伍设置中修改编队和选人，经验本和纽本会同步使用"),
+        )
 
         self.coutinuous_combat = CheckBoxWithComboBox(
             "use_continuous_combat",
@@ -289,10 +296,22 @@ class PageDailyTask(PageCard):
             "thread_day_7",
             all_teams,
         )
+        self.follow_mirror_team.check_box.toggled.connect(self._sync_lux_team_controls)
+        self._sync_lux_team_controls(self.follow_mirror_team.check_box.isChecked())
+
+    def _sync_lux_team_controls(self, follow):
+        self.team_select.setEnabled(not follow)
+        self.targeted_teaming_EXP.setEnabled(not follow)
+        self.targeted_teaming_thread.setEnabled(not follow)
+        for day in ("1_2", "3_4", "5_6", "7"):
+            getattr(self, f"EXP_day_{day}").setEnabled(not follow)
+        for day in range(1, 8):
+            getattr(self, f"thread_day_{day}").setEnabled(not follow)
 
     def __init_layout(self):
         self.vbox_general.addWidget(self.EXP_count)
         self.vbox_general.addWidget(self.thread_count)
+        self.vbox_general.addWidget(self.follow_mirror_team)
         self.vbox_general.addWidget(self.team_select)
         self.vbox_general.addWidget(self.coutinuous_combat)
 
@@ -314,6 +333,7 @@ class PageDailyTask(PageCard):
     def retranslateUi(self):
         self.EXP_count.retranslateUi()
         self.thread_count.retranslateUi()
+        self.follow_mirror_team.retranslateUi()
         self.team_select.retranslateUi()
         self.coutinuous_combat.retranslateUi()
         self.targeted_teaming_EXP.retranslateUi()

@@ -428,6 +428,9 @@ class ConfigModel(BaseModel):
     daily_teams: int
     """设置日常本使用的队伍"""
 
+    lux_follow_mirror_team: bool
+    """经验本与纽本沿用镜牢的编队编号和出战顺序"""
+
     targeted_teaming_EXP: bool
     """经验本指定队伍"""
 

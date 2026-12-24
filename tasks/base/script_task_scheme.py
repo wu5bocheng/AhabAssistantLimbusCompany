@@ -12,6 +12,7 @@ from module.decorator.decorator import begin_and_finish_time_log
 from module.game_and_screen import game_process, screen
 from module.logger import log
 from module.lux_run import MAX_LUX_RUNS, LuxOutcome, LuxResult
+from module.lux_team import mirror_lux_team
 from module.mirror_resume import MAX_MIRROR_ROUNDS, safe_mirror_profile
 from module.my_error.my_error import cannotOperateGameError, unableToFindTeamError
 from module.platform_compat import IS_LINUX, IS_WINDOWS
@@ -44,14 +45,11 @@ LUX_LABELS = {"EXP": "经验本", "thread": "纽本"}
 def _run_lux_once(kind, index, total, *, ledger=None):
     label = LUX_LABELS[kind]
     log.info(f"开始执行 一次{label}")
-    if kind == "EXP":
-        team = cfg.get_value(f"EXP_day_{calculate_the_teams()}") if cfg.targeted_teaming_EXP else cfg.daily_teams
-        navigate = EXP_luxcavation
-    else:
-        team = cfg.get_value(f"thread_day_{get_day_of_week()}") if cfg.targeted_teaming_thread else cfg.daily_teams
-        navigate = thread_luxcavation
+    navigate = EXP_luxcavation if kind == "EXP" else thread_luxcavation
+    team = None
     token = None
     level = None
+    roster = None
 
     def reserve():
         nonlocal token
@@ -61,11 +59,24 @@ def _run_lux_once(kind, index, total, *, ledger=None):
         return token is not None
 
     try:
+        if cfg.lux_follow_mirror_team:
+            try:
+                from_mirror = mirror_lux_team(cfg.config.teams, cfg.teams_active_queue, cfg.hard_mirror)
+            except ValueError as exc:
+                raise unableToFindTeamError(str(exc)) from exc
+            team, roster = from_mirror.game_team, from_mirror.roster
+            log.info(f"刷本选队：沿用镜牢配置 #{from_mirror.slot}，游戏内编队 #{team}")
+        elif kind == "EXP" and cfg.targeted_teaming_EXP:
+            team = cfg.get_value(f"EXP_day_{calculate_the_teams()}")
+        elif kind == "thread" and cfg.targeted_teaming_thread:
+            team = cfg.get_value(f"thread_day_{get_day_of_week()}")
+        else:
+            team = cfg.daily_teams
         level = navigate(1)
         if not select_battle_team(team):
             raise unableToFindTeamError(f"未验证队伍 #{team}")
         log.info(f"{label} {index}/{total}：等级 {level or '未识别'}，已选择队伍 #{team}")
-        if not battle.to_lux_battle(reserve):
+        if not battle.to_lux_battle(reserve, roster=roster):
             result = preserve_result(kind, LuxOutcome.UNKNOWN, "未确认开始出战")
         else:
             result = battle.fight(lux_kind=kind)
@@ -80,7 +91,7 @@ def _run_lux_once(kind, index, total, *, ledger=None):
         LuxOutcome.VICTORY: "胜利", LuxOutcome.DEFEAT: "失败", LuxOutcome.UNKNOWN: "未确认",
     }[result.outcome]
     log.info(
-        f"刷本结算：{label} {index}/{total}，等级 {level or '未识别'}，队伍 #{team}，"
+        f"刷本结算：{label} {index}/{total}，等级 {level or '未识别'}，队伍 #{team or '未选定'}，"
         f"{status}（{result.reason}），截图 {result.screenshot or '未保存'}"
     )
     if result.outcome is LuxOutcome.VICTORY:

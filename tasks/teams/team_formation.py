@@ -7,6 +7,7 @@ from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 from module.platform_compat import IS_WINDOWS
+from tasks import all_sinners_name_zh
 
 from .team_list import SteamTeamList
 
@@ -60,7 +61,7 @@ def team_formation(sinner_team):
     while auto.take_screenshot() is None:
         continue
     if reset_team := auto.find_element("teams/identify_assets.png"):
-        first_sinner = [reset_team[0] - 1800 * scale, reset_team[1] + 130 * scale]
+        positions = _roster_grid(reset_team, scale)
     else:
         log.error("无法找到罪人编队的起始位置")
         return
@@ -71,14 +72,81 @@ def team_formation(sinner_team):
             sinner = sinner_team.index(i)
         else:
             return
-        if sinner <= 5:
-            auto.mouse_click(first_sinner[0] + 270 * sinner * scale, first_sinner[1])
-        else:
-            auto.mouse_click(
-                first_sinner[0] + 270 * (sinner - 6) * scale,
-                first_sinner[1] + 500 * scale,
-            )
+        auto.mouse_click(*positions[sinner])
         sleep(cfg.mouse_action_interval)
+
+
+def _roster_grid(anchor, scale):
+    x, y = anchor
+    return tuple(
+        (x + (270 * column - 1800) * scale, y + (130 + 500 * row) * scale)
+        for row in range(2)
+        for column in range(6)
+    )
+
+
+def _selected_roster_slots(positions, scale):
+    x0, y0 = positions[0]
+    x1, y1 = positions[-1]
+    badges = auto.find_element(
+        "teams/selected.png", find_type="image_with_multiple_targets", threshold=0.85,
+        my_crop=(int(x0 - 150 * scale), int(y0 - 155 * scale),
+                 int(x1 + 150 * scale), int(y1 + 155 * scale)),
+        min_dist=max(10, round(110 * scale)),
+    )
+    selected = set()
+    for x, y in badges or []:
+        candidates = [
+            index for index, (px, py) in enumerate(positions, start=1)
+            if abs(x - px) <= 95 * scale and abs(y - py) <= 150 * scale
+        ]
+        if len(candidates) != 1 or candidates[0] in selected:
+            return None
+        selected.add(candidates[0])
+    return selected
+
+
+def _apply_mirror_roster(roster, counts, read_counts, scale):
+    selected, limit = counts
+    desired = roster[:limit]
+    if not desired:
+        return False
+    anchor = auto.find_element("teams/identify_assets.png", model="clam")
+    if not anchor:
+        return False
+    positions = _roster_grid(anchor, scale)
+
+    def verify(expected):
+        for _ in range(3):
+            if read_counts() == (len(expected), limit) and _selected_roster_slots(positions, scale) == expected:
+                return True
+        return False
+
+    previous = _selected_roster_slots(positions, scale)
+    if previous is None or len(previous) != selected:
+        log.warning("刷本编队：当前已选头像与人数不一致，取消开战")
+        return False
+    for slot in sorted(previous):
+        if auto.mouse_click(*positions[slot - 1]) is False:
+            return False
+        sleep(max(0.15, cfg.mouse_action_interval))
+    if not verify(set()):
+        log.warning("刷本编队：未验证清空出战名单，取消开战")
+        return False
+
+    # The game gives each newly selected portrait the next deployment number.
+    # Starting at zero and checking each addition verifies both membership and order.
+    expected = set()
+    for slot in desired:
+        if auto.mouse_click(*positions[slot - 1]) is False:
+            return False
+        expected.add(slot)
+        if not verify(expected):
+            log.warning(f"刷本编队：第 {len(expected)} 位未验证为 {all_sinners_name_zh[slot - 1]}，取消开战")
+            return False
+    names = " → ".join(all_sinners_name_zh[slot - 1] for slot in desired)
+    log.info(f"刷本编队：已核对镜牢出战顺序 {names}（{len(desired)}/{limit}，配置 {len(roster)} 人）")
+    return True
 
 
 def _ordered_team_page_swipe_distance(page_index=None):
@@ -203,8 +271,8 @@ def select_battle_team(num):
                 return False
 
 
-def prepare_lux_roster(start_button):
-    """Keep the saved deployment order and verify the count before Start."""
+def prepare_lux_roster(start_button, *, roster=None):
+    """Apply the requested order or keep the game's saved order, verifying before Start."""
     from utils.image_utils import ImageUtils
 
     scale = cfg.set_win_size / 1440
@@ -234,6 +302,8 @@ def prepare_lux_roster(start_button):
         return False
 
     selected, limit = counts
+    if roster is not None:
+        return _apply_mirror_roster(roster, counts, read_count, scale)
     log.info(f"刷本编队：保存的出战人数 {selected}/{limit}")
     if selected > limit:
         removed = deal_with_spills(counts=counts)
