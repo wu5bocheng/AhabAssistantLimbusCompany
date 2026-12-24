@@ -3,10 +3,10 @@
   "AALC_INSTANCE_ID": "",
   "AWS_REGION": "us-west-2",
   "AALC_LOG_CHANNEL_ID": "",
-  "AALC_ALERT_CHANNEL_ID": "",
   "AALC_LOG_ROUTER_FUNCTION": "limbus-discord-log-router",
   "AALC_STALL_DISCORD_USER": "",
   "AALC_TAILNET_NAME": "",
   "AALC_TAILNET_IP": "",
   "AALC_HOST_LABEL": "Linux · limbus-company"
 }
+

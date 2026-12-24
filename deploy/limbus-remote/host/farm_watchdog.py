@@ -362,11 +362,12 @@ class Watchdog:
     def snapshot(self):
         return read_run(REPORT, self.boot) if unit_active(REPORTER) else UNKNOWN
 
-    def notify(self, text):
+    def notify(self, text, important=True):
         print(text, flush=True)
+        event_id = f"alert:no-progress:{time.time_ns()}" if important else f"status:{time.time_ns()}"
         for attempt in range(2):
             try:
-                self.delivery.post(text, f"alert:no-progress:{int(time.time())}")
+                self.delivery.post(text, event_id)
                 return True
             except Exception as exc:
                 print(f"Discord delivery failed ({type(exc).__name__}, attempt {attempt + 1})", flush=True)
@@ -439,8 +440,8 @@ class Watchdog:
             time.sleep(5)
         return "failed", started, accepted
 
-    def shutdown(self, message, guard):
-        self.notify(message)
+    def shutdown(self, message, guard, important=True):
+        self.notify(message, important)
         if not guard():
             print("Shutdown canceled: the run changed after the alert.", flush=True)
             return False
@@ -499,7 +500,7 @@ class Watchdog:
         except (OSError, subprocess.SubprocessError):
             outcome = "failed"
         if outcome == "resumed":
-            self.notify("✅ **镜牢自动恢复｜Linux**\n已确认新的刷牢进度，不关闭实例。")
+            self.notify("✅ **镜牢自动恢复｜Linux**\n已确认新的刷牢进度，不关闭实例。", important=False)
         elif outcome == "interrupted":
             self.notify("⚠️ **镜牢恢复停止｜Linux**\n检测到任务状态变更，保留实例供手动处理。")
         else:
@@ -566,7 +567,7 @@ class Watchdog:
         if daily.result != "success" and self.daily_retry(daily, guard):
             return True
         outcome = "完成" if daily.result == "success" else "失败（无法恢复）"
-        if self.shutdown(f"日常任务{outcome}｜Linux；停止 EC2 实例。", guard):
+        if self.shutdown(f"日常任务{outcome}｜Linux；停止 EC2 实例。", guard, important=daily.result != "success"):
             self.daily_done = daily
             return True
         return False
@@ -634,3 +635,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

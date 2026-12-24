@@ -438,10 +438,8 @@ class DiscordDelivery:
         self.client = boto3.client("lambda", region_name=REGION, config=Config(connect_timeout=4, read_timeout=24, retries={"max_attempts": 1}))
         self.ready = False
         self.log_channel = setting("AALC_LOG_CHANNEL_ID", "")
-        self.alert_channel = setting("AALC_ALERT_CHANNEL_ID", "")
-        if (not DISCORD_USER.fullmatch(self.log_channel) or not DISCORD_USER.fullmatch(self.alert_channel)
-                or self.log_channel == self.alert_channel):
-            raise RuntimeError("Invalid or overlapping Discord destinations")
+        if not DISCORD_USER.fullmatch(self.log_channel):
+            raise RuntimeError("Invalid Discord log destination")
         self.stall_recipient = setting("AALC_STALL_DISCORD_USER", "")
         if self.stall_recipient and not DISCORD_USER.fullmatch(self.stall_recipient):
             raise RuntimeError("Invalid stall notification recipient")
@@ -458,7 +456,7 @@ class DiscordDelivery:
     def verify(self):
         if not self.ready:
             result = self.invoke({"kind": "verify"})
-            if not result.get("log") or not result.get("alert"):
+            if not result.get("log"):
                 raise RuntimeError("Private Discord channels not verified")
             self.ready = True
 
@@ -469,7 +467,7 @@ class DiscordDelivery:
         stable_id = event_id if important else "report:" + hashlib.sha256(event_id.encode("utf-8")).hexdigest()
         result = self.invoke({"kind": "report", "eventId": stable_id,
             "content": content, "recipient": self.stall_recipient})
-        expected = self.alert_channel if important else self.log_channel
+        expected = self.log_channel
         if not result.get("delivered") or result.get("channel") != expected:
             raise RuntimeError("Wrong Discord delivery acknowledgement")
 
@@ -603,4 +601,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 

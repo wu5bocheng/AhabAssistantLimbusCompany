@@ -118,7 +118,7 @@ if (!await io.claim(key)) return {accepted:true,duplicate:true};
 try {
 await io.recordProgress(entry);
 await io.queueDashboard();
-await routeNotice(message,entry.stage==='needs-attention',true);
+await routeNotice(message,entry.stage==='needs-attention',true,key,undefined,entry.at*1000);
 } catch (error) {
 await io.releaseSummary(key);
 throw error;
@@ -142,8 +142,8 @@ return postWorkflowSummary(ev.event,ev.preview===true);
 if (ev.source==='aws.ec2' && ev['detail-type']==='EC2 Instance State-change Notification' && ev.detail?.['instance-id']===cfg.instanceId && states.has(ev.detail.state) && /^[0-9a-f-]{36}$/i.test(ev.id??'')) {
 if (await io.claim('event#'+ev.id)) {
 await io.queueDashboard();
-await routeNotice(`Limbus Linux host is ${ev.detail.state}.`,ev.detail.state==='terminated');
 }
+await routeNotice(`Limbus Linux host is ${ev.detail.state}.`,ev.detail.state==='terminated',true,ev.id,ev.detail.state,Date.parse(ev.time));
 return;
 }
 };
@@ -622,23 +622,21 @@ return path;
 async function verifyNoticeDestinations() {
 try {
 const split=await dashGet('channels');
-const log=split?.log?.S,alert=split?.alert?.S;
-if(!idPattern.test(log??'')||!idPattern.test(alert??'')||log===alert)return {configured:false,channelMatches:false,log:false,alert:false};
+const log=split?.log?.S;
+if(!idPattern.test(log??''))return {configured:false,channelMatches:false,log:false,alert:false};
 const api=await splitApi();
-const checks=await Promise.allSettled([noticeDestination(api,log),noticeDestination(api,alert)]);
-return {configured:true,channelMatches:checks.every(x=>x.status==='fulfilled'),log:checks[0].status==='fulfilled',alert:checks[1].status==='fulfilled'};
+await noticeDestination(api,log);
+return {configured:true,channelMatches:true,log:true,alert:true};
 } catch { return {configured:false,channelMatches:false,log:false,alert:false}; }
 }
-async function routeNotice(message,important,required=false) {
-try {
-const split=await dashGet('channels');
-const log=split?.log?.S,alert=split?.alert?.S;
-if(log===alert)throw Error('Notice destinations must be distinct');
-const api=await splitApi();
-const path=await noticeDestination(api,important?alert:log);
-await api(path+'/messages','POST',{content:message,allowed_mentions:{parse:[]}});
-} catch(e) {
-console.warn('SPLIT_NOTICE_FAILED',JSON.stringify({important,type:/^[A-Za-z0-9]+$/.test(e.name)?e.name:'Error'}));
+async function routeNotice(message,important,required=false,identity='',state,at=Date.now()) {
+try{
+const eventId=(important?'alert:':'notice:')+crypto.createHash('sha256').update(identity||message).digest('hex');
+const result=await lambda.send(new InvokeCommand({FunctionName:env.LOG_ROUTER_FUNCTION,InvocationType:'RequestResponse',Payload:Buffer.from(JSON.stringify({kind:'report',instanceId:cfg.instanceId,eventId,content:message,state,at}))}));
+const ack=JSON.parse(Buffer.from(result.Payload).toString());
+if(result.FunctionError||!ack.delivered||!ack.ready)throw Error('Notice delivery deferred');
+}catch(e){
+console.warn('SESSION_NOTICE_FAILED',JSON.stringify({important,type:e.name}));
 if(required)throw Error('Notice delivery deferred');
 }
 }
