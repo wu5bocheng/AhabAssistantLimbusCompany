@@ -3,6 +3,8 @@ const privateKey=crypto.generateKeyPairSync('ed25519').privateKey;
 const publicKey=crypto.createPublicKey(privateKey).export({type:'spki',format:'der'}).subarray(-32).toString('hex');
 const app='100000000000000001',guild='100000000000000002',channel='100000000000000003',actor='100000000000000004';
 const env={DISCORD_PUBLIC_KEY:publicKey,DISCORD_APP_ID:app,DISCORD_GUILD_ID:guild,DISCORD_CHANNEL_ID:channel,HOST_INSTANCE:'i-0123456789abcdef0',STATE_TABLE:'test',BOT_TOKEN_PARAMETER:'/test/token',DAILY_WORKFLOW:'arn:aws:states:us-west-2:123456789012:stateMachine:Test',AWS_LAMBDA_FUNCTION_NAME:'test',SCREEN_DOCUMENT:'test'};
+env.LOG_ROUTER_FUNCTION='test-log-router';
+const noticeRequests=[];let routerAccepts=true;
 const table=new Map(), messages=new Map(); const overwrites=[{id:guild,type:0,allow:'0',deny:'1024'}],channels=new Map([[channel,{id:channel,name:'control',guild_id:guild,type:0,parent_id:null,permission_overwrites:overwrites}]]);let noticeDest=[],channelCount=0; let host='stopped',flow='idle',created=0,edits=0,pins=0,mutations=0, identity=app, serial=10, jobs=[];
 const fail=()=>Object.assign(new Error('conditional'),{name:'ConditionalCheckFailedException'});
 class Command{constructor(input){this.input=input}}
@@ -14,7 +16,15 @@ const send=async cmd=>{
  if(n==='DescribeInstancesCommand')return {Reservations:[{Instances:[{InstanceId:env.HOST_INSTANCE,State:{Name:host},InstanceType:'c8a.xlarge'}]}]};
  if(n==='SendCommandCommand'){if(x.Parameters.Operation[0]!=='status')mutations++; return {Command:{CommandId:'command'}}}
  if(n==='GetCommandInvocationCommand')return {Status:'Success',StandardOutputContent:JSON.stringify({flow,active:false})};
- if(n==='InvokeCommand'){jobs.push(JSON.parse(x.Payload));return {StatusCode:202}}
+ if(n==='InvokeCommand'){
+  const payload=JSON.parse(x.Payload);
+  if(x.FunctionName===env.LOG_ROUTER_FUNCTION){
+   assert.equal(x.InvocationType,'RequestResponse');
+   noticeRequests.push(payload);
+   return {StatusCode:200,Payload:Buffer.from(JSON.stringify({ready:routerAccepts,delivered:routerAccepts}))};
+  }
+  jobs.push(payload);return {StatusCode:202};
+ }
  if(n==='StopInstancesCommand'||n==='StartExecutionCommand'){mutations++;return {}}
  const key=x.Key?.id.S??x.Item?.id.S,item=table.get(key),v=x.ExpressionAttributeValues??{};
  if(n==='GetItemCommand')return {Item:item};
@@ -102,23 +112,26 @@ const req=(body)=>{
  cleaned=await h({kind:'discord-cleanup-run',confirmation:plan.confirmation});assert.equal(cleaned.done,true);assert.equal(cleaned.handled,1);
  assert.equal(messages.has(panelId),true);assert.equal(messages.has(other),true);
  console.log('PASS: preview, wrong confirmation rejection, exact planned IDs only, bulk and individual deletes, panel and other channel preserved');
- // The deprecated direct webhook probe has become a read-only split-channel check.
+ // The dashboard verifies the log audience and sends notices through the router.
  const testId=n=>'1000000000000000'+String(n);
- const log=testId(90),alert=testId(91),parent=testId(92);
+ const log=testId(90),parent=testId(92);
  channels.get(channel).parent_id=parent;
  channels.set(log,{id:log,guild_id:guild,type:0,parent_id:parent,permission_overwrites:overwrites});
- channels.set(alert,{id:alert,guild_id:guild,type:0,parent_id:parent,permission_overwrites:overwrites});
- table.set('dashboard#channels',{id:{S:'dashboard#channels'},log:{S:log},alert:{S:alert}});
- let verified=await h({kind:'verify-notifications'});assert.equal(verified.channelMatches,true);assert.equal(verified.log,true);assert.equal(verified.alert,true);
- await routeNotice('test log',false,true);await routeNotice('test alert',true,true);assert.deepEqual(noticeDest.slice(-2),[log,alert]);
- channels.get(alert).permission_overwrites=[];verified=await h({kind:'verify-notifications'});assert.equal(verified.channelMatches,false);assert.equal(verified.alert,false);
+ table.set('dashboard#channels',{id:{S:'dashboard#channels'},log:{S:log}});
+ let verified=await h({kind:'verify-notifications'});assert.equal(verified.channelMatches,true);assert.equal(verified.log,true);
+ await routeNotice('test log',false,true);await routeNotice('test alert',true,true);
+ assert.deepEqual(noticeRequests.map(e=>[e.kind,e.instanceId,e.eventId.split(':')[0],e.content]),[
+  ['report',env.HOST_INSTANCE,'notice','test log'],['report',env.HOST_INSTANCE,'alert','test alert'],
+ ]);
+ channels.get(log).permission_overwrites=[];verified=await h({kind:'verify-notifications'});assert.equal(verified.channelMatches,false);
+ routerAccepts=false;
  await assert.rejects(()=>routeNotice('test denied',true,true));
- assert.equal(noticeDest.at(-1),alert);
+ assert.equal(noticeDest.length,0);
  const {privateDesktopUrl}=c.module.exports.test;
  const example='http://test.example.ts.net:6082/vnc.html?autoconnect=1&resize=scale&reconnect=1';
  assert.equal(privateDesktopUrl(example),example);
  assert.equal(privateDesktopUrl('https://example.com:6082/vnc.html?autoconnect=1&resize=scale&reconnect=1'),null);
- console.log('PASS: split notification verification, delivery safety and private desktop URL');
+ console.log('PASS: log audience verification, router acknowledgement and private desktop URL');
  assert.equal(mutations,0);
  console.log('PASS: create/pin, same-message edit, delete-repair, bot mismatch, lock, button states, signed interaction routing, zero EC2/SSM mutation');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -10,7 +10,7 @@ for candidate in (root / "host/runtime/watchdog", root / "host"):
     if (candidate / "farm_watchdog.py").exists():
         sys.path.insert(0, str(candidate))
         break
-import farm_watchdog as wd
+import farm_watchdog as wd  # noqa: E402
 
 
 class SharedWatchdogTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 """Profiles for the installed AALC desktop, invoked through a fixed SSM document."""
-import os
 import json
+import os
 import socket
 import sys
 import time
