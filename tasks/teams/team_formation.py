@@ -6,6 +6,7 @@ from module.automation import auto
 from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
+from module.lux_team import read_participant_count
 from module.platform_compat import IS_WINDOWS
 from tasks import all_sinners_name_zh
 
@@ -117,6 +118,8 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
     positions = _roster_grid(anchor, scale)
 
     def verify(expected):
+        # Hovering a portrait can cover its selected badge with a tooltip.
+        auto.mouse_to_blank()
         for _ in range(3):
             if read_counts() == (len(expected), limit) and _selected_roster_slots(positions, scale) == expected:
                 return True
@@ -138,11 +141,18 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
     # Starting at zero and checking each addition verifies both membership and order.
     expected = set()
     for slot in desired:
-        if auto.mouse_click(*positions[slot - 1]) is False:
-            return False
-        expected.add(slot)
-        if not verify(expected):
-            log.warning(f"刷本编队：第 {len(expected)} 位未验证为 {all_sinners_name_zh[slot - 1]}，取消开战")
+        following = expected | {slot}
+        for attempt in range(2):
+            if auto.mouse_click(*positions[slot - 1]) is False:
+                return False
+            # Let the game receive the click before moving the cursor off the card.
+            sleep(max(0.3, cfg.mouse_action_interval))
+            if verify(following):
+                expected = following
+                break
+            if attempt == 0 and verify(expected):
+                continue  # It is safe to retry only when the roster did not change.
+            log.warning(f"刷本编队：第 {len(following)} 位未验证为 {all_sinners_name_zh[slot - 1]}，取消开战")
             return False
     names = " → ".join(all_sinners_name_zh[slot - 1] for slot in desired)
     log.info(f"刷本编队：已核对镜牢出战顺序 {names}（{len(desired)}/{limit}，配置 {len(roster)} 人）")
@@ -276,6 +286,8 @@ def prepare_lux_roster(start_button, *, roster=None):
     from utils.image_utils import ImageUtils
 
     scale = cfg.set_win_size / 1440
+    if roster is not None:
+        auto.mouse_to_blank()
     left, top, right, bottom = ImageUtils.get_bbox(ImageUtils.load_image(start_button))
     count_area = (
         max(0, int(left - 25 * scale)), max(0, int(top - 150 * scale)),
@@ -285,14 +297,7 @@ def prepare_lux_roster(start_button, *, roster=None):
     def read_count():
         if auto.take_screenshot() is None:
             return None
-        texts = auto.get_text_from_screenshot(count_area)
-        counts = {
-            (int(n), int(limit))
-            for text in texts
-            for n, limit in re.findall(r"(?<!\d)(\d{1,2})\s*[/／]\s*(\d{1,2})(?!\d)", text)
-            if 0 <= int(n) <= 12 and 1 <= int(limit) <= 12
-        }
-        return counts.pop() if len(counts) == 1 else None
+        return read_participant_count(auto.get_text_from_screenshot(count_area))
 
     for _ in range(3):
         if counts := read_count():
