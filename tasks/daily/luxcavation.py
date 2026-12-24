@@ -131,7 +131,7 @@ def _exp_scroll_to_highest(initial_entries):
 def EXP_luxcavation(combat_count: int = 1):
     loop_count = 30
     auto.model = "clam"
-    while True:
+    for _ in range(60):
         # 自动截图
         if auto.take_screenshot() is None:
             continue
@@ -205,8 +205,9 @@ def EXP_luxcavation(combat_count: int = 1):
         if loop_count < 10:
             auto.model = "aggressive"
         if loop_count < 0:
-            log.error("无法进入经验本,不能进行下一步,此次经验本无效")
-            break
+            raise cannotOperateGameError("无法进入经验本，取消本次任务")
+    else:
+        raise cannotOperateGameError("经验本导航重试超限，取消本次任务")
 
 
 def thread_luxcavation(combat_count: int = 1):
@@ -228,23 +229,12 @@ def thread_luxcavation(combat_count: int = 1):
     loop_count = 30
     continuous_combat_set = False
     auto.model = "clam"
-    while True:
+    for _ in range(60):
         # 自动截图
         if auto.take_screenshot() is None:
             continue
         if auto.find_element("teams/identify_assets.png"):
             break
-        if (
-            auto.find_element("home/first_prompt_assets.png", model="clam")
-            and (
-                auto.find_element("home/back_assets.png", model="normal")
-                or auto.find_element("home/back2_assets.png", model="normal")
-            )
-            and not auto.find_element("luxcavation/thread_enter_up80_assets.png")
-            and not auto.find_element("luxcavation/thread_consume.png")
-        ):
-            auto.key_press("esc")
-            continue
         if thread_enter := auto.find_element("luxcavation/thread_enter_up80_assets.png"):
             scale = cfg.set_win_size / 1440
             # 纽本连战次数框位于外层纺锤卡片，需在进入关卡列表前设置。
@@ -312,6 +302,17 @@ def thread_luxcavation(combat_count: int = 1):
         if auto.click_element("luxcavation/thread_assets.png"):
             sleep(0.5)
             continue
+        if (
+            auto.find_element("home/first_prompt_assets.png", model="clam")
+            and (
+                auto.find_element("home/back_assets.png", model="normal")
+                or auto.find_element("home/back2_assets.png", model="normal")
+            )
+            and not auto.find_element("luxcavation/thread_enter_up80_assets.png")
+            and not auto.find_element("luxcavation/thread_consume.png")
+        ):
+            auto.key_press("esc")
+            continue
         if auto.click_element("home/luxcavation_assets.png"):
             continue
         if auto.find_element("home/inferno_bus_assets.png") and not auto.find_element("home/luxcavation_assets.png"):
@@ -337,5 +338,6 @@ def thread_luxcavation(combat_count: int = 1):
         if loop_count < 10:
             auto.model = "aggressive"
         if loop_count < 0:
-            log.error("无法进入纽本,不能进行下一步,此次纽本无效")
-            break
+            raise cannotOperateGameError("无法进入纽本，取消本次任务")
+    else:
+        raise cannotOperateGameError("纽本导航重试超限，取消本次任务")
