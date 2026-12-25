@@ -283,6 +283,7 @@ def select_battle_team(num):
 
 def prepare_lux_roster(start_button, *, roster=None):
     """Apply the requested order or keep the game's saved order, verifying before Start."""
+    from module.ocr import ocr
     from utils.image_utils import ImageUtils
 
     scale = cfg.set_win_size / 1440
@@ -295,9 +296,19 @@ def prepare_lux_roster(start_button, *, roster=None):
     )
 
     def read_count():
-        if auto.take_screenshot() is None:
+        frame = auto.take_screenshot()
+        if frame is None:
             return None
-        return read_participant_count(auto.get_text_from_screenshot(count_area))
+        if counts := read_participant_count(auto.get_text_from_screenshot(count_area)):
+            return counts
+        # When the EXP roster is empty, the zero in 0/12 is dimmed without
+        # dimming the slash or limit. Read the counter alone with lifted shadows.
+        w, h = frame.size
+        digits = frame.crop((round(w * 1140 / 1280), round(h * 496 / 720),
+                             round(w * 1222 / 1280), round(h * 549 / 720))).convert("L")
+        boosted = digits.point(lambda value: max(0, min(255, (value - 34) * 5)))
+        result = ocr.run(boosted.resize((boosted.width * 3, boosted.height * 3)))
+        return read_participant_count(result.txts or [])
 
     for _ in range(3):
         if counts := read_count():
