@@ -9,6 +9,8 @@ TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 
 
 class FakeAuto:
+    screenshot = SimpleNamespace(size=(1280, 720))
+
     def __init__(self, can_enter):
         self.can_enter = can_enter
         self.entered = False
@@ -43,6 +45,7 @@ class DefaultPageAuto:
         self.screen = kind
         self.clicks = []
         self.hovering = False
+        self.enter_reads = 0
 
     def take_screenshot(self):
         return self.screenshot
@@ -53,10 +56,14 @@ class DefaultPageAuto:
         if self.screen == "EXP" and name == "luxcavation/exp_enter.png":
             points = [(374, 480), (1057, 479), (716, 479)]
             return points if kwargs.get("find_type") == "image_with_multiple_targets" else points[0]
-        if self.screen == "thread" and name in (
-            "luxcavation/thread_enter_up80_assets.png", "luxcavation/thread_enter_assets.png"
-        ):
-            return (433, 491)
+        if self.screen == "thread":
+            if name == "luxcavation/thread_scroll_bar.png":
+                raise AssertionError("Check the outer Enter before looking for the level list")
+            if name == "luxcavation/thread_enter_up80_assets.png":
+                return (488, 446)
+            if name == "luxcavation/thread_enter_assets.png":
+                self.enter_reads += 1
+                return None if self.enter_reads == 1 else (433, 491)
         if self.screen == "thread levels" and name == "luxcavation/thread_consume.png":
             points = [(807, 422), (807, 319)]
             if not self.hovering:

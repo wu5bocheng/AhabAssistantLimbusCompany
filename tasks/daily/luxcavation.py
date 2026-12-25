@@ -149,6 +149,15 @@ def _thread_stage_entries():
     return sorted(entries or [], key=lambda point: point[1], reverse=True)
 
 
+def _thread_stage_list_open():
+    # The scrollbar template also matches decorations elsewhere on the outer page.
+    w, h = auto.screenshot.size
+    return auto.find_element(
+        "luxcavation/thread_scroll_bar.png", model="clam",
+        my_crop=(round(0.67 * w), round(0.25 * h), round(0.73 * w), round(0.78 * h)),
+    )
+
+
 def _choose_thread_stage(entries):
     width, height = auto.screenshot.size
     # The freshly opened list already shows the highest unlocked row at the bottom.
@@ -178,29 +187,32 @@ def thread_luxcavation(combat_count: int = 1):
             continue
         if auto.find_element("teams/identify_assets.png", model="clam"):
             return None
-        if auto.find_element("luxcavation/thread_scroll_bar.png", model="clam"):
-            if entries := _thread_stage_entries():
-                return _choose_thread_stage(entries)
         if auto.find_element("luxcavation/thread_enter_up80_assets.png", model="clam"):
+            if enter_attempts >= 3:
+                raise cannotOperateGameError("纽本未能确认 Enter 或关卡列表，已停止重试")
+            enter_attempts += 1
             # The door icon is the Enter button. The reward icon above it is
             # only an anchor; clicking an estimate can miss the button.
             enter = auto.find_element("luxcavation/thread_enter_assets.png", threshold=0.87, model="clam")
-            if not enter or enter_attempts >= 3:
-                raise cannotOperateGameError("纽本未能确认 Enter 或关卡列表，已停止重试")
+            if not enter:
+                log.debug(f"纽本未确认 Enter 位置，第 {enter_attempts}/3 次")
+                continue
             if combat_count > 1 and not continuous_combat_set:
                 if not _prepare_continuous_combat_count(combat_count, "Thread"):
                     raise cannotOperateGameError("纽本连续战斗设置失败")
                 continuous_combat_set = True
-            enter_attempts += 1
             log.debug(f"纽本点击 Enter，第 {enter_attempts}/3 次")
             # Aim inside the button label, rather than at the tiny icon on its edge.
             auto.mouse_click(enter[0] + round(auto.screenshot.width * 0.023), enter[1])
+            sleep(0.3)
             auto.mouse_to_blank()
-            sleep(0.5)
+            sleep(0.2)
             for _ in range(3):
                 if auto.take_screenshot() is not None and (entries := _thread_stage_entries()):
                     return _choose_thread_stage(entries)
             continue
+        if _thread_stage_list_open() and (entries := _thread_stage_entries()):
+            return _choose_thread_stage(entries)
         if auto.click_element("luxcavation/thread_assets.png"):
             sleep(0.5)
             continue
