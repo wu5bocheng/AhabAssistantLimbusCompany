@@ -1,7 +1,5 @@
 from time import sleep
 
-from PIL import ImageChops
-
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
@@ -47,89 +45,6 @@ def _prepare_continuous_combat_count(
     return True
 
 
-# Compare card artwork, not entry-button coordinates: cards can occupy the
-# exact same positions after a horizontal page change.
-_EXP_MAX_SWIPES = 16
-_EXP_EDGE_CONFIRMATIONS = 2
-
-
-def _exp_card_signature(image, entry_y):
-    width, height = image.size
-    top = max(0, int(entry_y - 0.40 * height))
-    bottom = min(height, int(entry_y - 0.08 * height))
-    return image.convert("L").crop(
-        (int(width * 0.16), top, int(width * 0.84), bottom)
-    ).resize((96, 32))
-
-
-def _exp_same_view(previous, current):
-    histogram = ImageChops.difference(previous, current).histogram()
-    count = sum(histogram)
-    mean = sum(value * n for value, n in enumerate(histogram)) / count
-    changed = sum(histogram[13:]) / count
-    return mean <= 2.5 and changed <= 0.025
-
-
-def _exp_scroll_to_highest(initial_entries):
-    """Find the right edge, then find the first available stage if locked."""
-    entry_y = int(sorted(y for _, y in initial_entries)[len(initial_entries) // 2])
-    image = auto.screenshot
-    width, height = image.size
-    # Drag across card artwork, not the Start button or the top navigation.
-    drag_y = max(int(height * 0.18), int(entry_y - height * 0.22))
-
-    def read_view():
-        auto.mouse_to_blank()
-        sleep(0.45)
-        image = auto.take_screenshot()
-        if image is None:
-            raise cannotOperateGameError("经验本滑动后截图失败，取消选关")
-        return _exp_card_signature(image, entry_y)
-
-    def entries():
-        matches = auto.find_element(
-            "luxcavation/exp_enter.png", threshold=0.85,
-            find_type="image_with_multiple_targets",
-        )
-        return sorted(matches or [], key=lambda point: point[0], reverse=True)
-
-    previous = read_view()
-    stable = 0
-    for _ in range(_EXP_MAX_SWIPES):
-        # Swipe left to reveal later (rightward) pages.
-        auto.mouse_drag(int(width * 0.78), drag_y, drag_time=0.45,
-                        dx=-int(width * 0.53), move_back=False)
-        current = read_view()
-        stable = stable + 1 if _exp_same_view(previous, current) else 0
-        previous = current
-        if stable >= _EXP_EDGE_CONFIRMATIONS:
-            log.debug("经验本已到达最右端")
-            break
-    else:
-        raise cannotOperateGameError("经验本未能确认列表最右端，取消选关")
-
-    level = entries()
-    if level:
-        return level
-
-    # Future locked stages can occupy the entire last page. Backtrack in
-    # overlapping small steps so an unlocked stage cannot be skipped.
-    stable = 0
-    for _ in range(_EXP_MAX_SWIPES):
-        auto.mouse_drag(int(width * 0.29), drag_y, drag_time=0.45,
-                        dx=int(width * 0.24), move_back=False)
-        current = read_view()
-        level = entries()
-        if level:
-            log.debug("经验本右端关卡未解锁，已回退到最高可用关卡")
-            return level
-        stable = stable + 1 if _exp_same_view(previous, current) else 0
-        previous = current
-        if stable >= _EXP_EDGE_CONFIRMATIONS:
-            break
-    raise cannotOperateGameError("经验本找不到已解锁关卡，取消选关")
-
-
 def _selected_level(kind, position):
     """Read the level on the selected card/row, before clicking it."""
     x, y = position
@@ -169,10 +84,13 @@ def EXP_luxcavation(combat_count: int = 1):
             auto.key_press("esc")
             continue
         if auto.find_element("luxcavation/exp_enter.png", threshold=0.85, take_screenshot=True):
-            if level := auto.find_element("luxcavation/exp_enter.png", find_type="image_with_multiple_targets"):
-                level = _exp_scroll_to_highest(level)
+            if level := auto.find_element(
+                "luxcavation/exp_enter.png", threshold=0.85, find_type="image_with_multiple_targets"
+            ):
+                # The default page already shows the highest unlocked stage at the right.
+                level = sorted(level, key=lambda point: point[0], reverse=True)
                 scale = cfg.set_win_size / 1440
-                log.debug(f"经验本检测到 {len(level)} 个关卡入口: {level}")
+                log.debug(f"经验本默认页检测到 {len(level)} 个关卡入口（从右到左）: {level}")
                 for lv_idx, lv in enumerate(level):
                     stage_level = _selected_level("EXP", lv)
                     if combat_count > 1:
@@ -233,21 +151,8 @@ def _thread_stage_entries():
 
 def _choose_thread_stage(entries):
     width, height = auto.screenshot.size
-    if scroll_bar := auto.find_element("luxcavation/thread_scroll_bar.png"):
-        auto.mouse_drag_down(*scroll_bar, reverse=2)
-    else:
-        x, y = entries[0]
-        auto.mouse_drag(x, y, drag_time=0.45, dy=-int(height * 0.38), move_back=False)
-    for _ in range(10):
-        auto.mouse_to_blank()
-        if auto.take_screenshot() is not None and (entries := _thread_stage_entries()):
-            break
-        # The last page can be entirely locked, so backtrack in overlapping steps.
-        auto.mouse_drag(int(width * 0.57), int(height * 0.48), drag_time=0.45,
-                        dy=int(height * 0.14), move_back=False)
-    else:
-        raise cannotOperateGameError("纽本关卡列表没有识别到可用入口")
-
+    # The freshly opened list already shows the highest unlocked row at the bottom.
+    log.debug(f"纽本默认页检测到 {len(entries)} 个关卡入口（从下到上）: {entries}")
     for x, y in entries:
         stage_level = _selected_level("thread", (x, y))
         log.debug(f"纽本尝试关卡：等级 {stage_level or '未识别'}")
@@ -290,8 +195,8 @@ def thread_luxcavation(combat_count: int = 1):
             log.debug(f"纽本点击 Enter，第 {enter_attempts}/3 次")
             # Aim inside the button label, rather than at the tiny icon on its edge.
             auto.mouse_click(enter[0] + round(auto.screenshot.width * 0.023), enter[1])
-            sleep(0.3)
             auto.mouse_to_blank()
+            sleep(0.5)
             for _ in range(3):
                 if auto.take_screenshot() is not None and (entries := _thread_stage_entries()):
                     return _choose_thread_stage(entries)
