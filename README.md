@@ -82,6 +82,8 @@
 
 ### Linux 支持
 
+查看本 fork 的 [Linux 检查结果](https://github.com/wu5bocheng/AhabAssistantLimbusCompany/actions/workflows/linux-checks.yaml)和[云机更新方式](docs/linux-boot-update.md)。
+
 本 fork 的 `linux` 分支以 [AALC 上游 main](https://github.com/KIYI671/AhabAssistantLimbusCompany/tree/main) 为基础，保留 Linux 桌面、换体和选队修复。从源码运行：
 
 ```bash

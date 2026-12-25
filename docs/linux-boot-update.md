@@ -1,4 +1,4 @@
-在本 fork 推送 `linux` 后，GitHub Actions 的 **Linux checks** 会测试该提交。只有测试成功的推送会快进 `deploy/linux`。Pull Request 和手动运行只做测试。GitHub 不持有 AWS 凭证，也不负责开机。
+在本 fork 推送 `linux` 后，[Linux checks](https://github.com/wu5bocheng/AhabAssistantLimbusCompany/actions/workflows/linux-checks.yaml) 会检查代码，并运行 Linux 桌面、云机控制和 Discord 面板的测试。只有通过全部检查的推送才会快进 `deploy/linux`。Pull Request 和手动运行只做测试。测试不访问实际 AWS 或 Discord，也不会启动云机。上游的 **CI Build** 是单独的 Windows 打包流程。
 
 已接入的 Linux 主机每次开机、AALC 启动前读取 `deploy/linux`。正在运行的任务和单独重启 AALC 都不会触发更新。部署分支不可达时使用本机已验证的版本。工作区有编辑、提交不是快进或 Python 依赖有变化时保留当前版本，并在日志中记录原因。
 

@@ -31,6 +31,14 @@ jobs:
         run: uv run --frozen python scripts/check_ruff.py
       - name: Test Linux desktop and shared code
         run: xvfb-run -a sh -c 'export AALC_TEST_X11_DISPLAY="$DISPLAY"; exec uv run --frozen pytest -q'
+      - name: Test cloud host and scheduler
+        run: uv run --frozen python -m unittest discover -s deploy/limbus-remote/tests -v
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Discord control panel with mocked services
+        run: node deploy/limbus-remote/tests/test_dashboard.cjs
 
   promote:
     name: Mark tested Linux revision
