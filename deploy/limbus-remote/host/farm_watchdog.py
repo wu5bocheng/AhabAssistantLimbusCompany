@@ -227,7 +227,7 @@ with open(sys.argv[1], encoding="utf-8") as cfg:
 assert profile.get("mirror") is True
 assert profile.get("simulator", False) is False
 assert all(profile.get(x) is False for x in ("daily_task", "get_reward", "buy_enkephalin"))
-assert profile.get("skip_enkephalin") is True
+assert profile.get("skip_enkephalin") is False
 """
 
 STOP_GAME = """

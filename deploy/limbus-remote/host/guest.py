@@ -32,6 +32,7 @@ def configure():
         "no_weekly_bonuses": 2,
         "Dr_Grandet_mode": False,
         "mirror_use_external_2x": False,
+        "skip_enkephalin": False,
     }
     for key, value in slots.items():
         cfg.set_value(key, value)
