@@ -6,6 +6,7 @@ from module.logger import log
 from module.lux_run import read_lux_level
 from module.my_error.my_error import cannotOperateGameError
 from module.ocr import ocr
+from tasks.base.attendance import dismiss_attendance_popup
 
 
 def _prepare_continuous_combat_count(
@@ -123,9 +124,12 @@ def EXP_luxcavation(combat_count: int = 1):
 
             back_init_menu()
             continue
-        if auto.click_element("home/drive_assets.png"):
-            sleep(0.5)
-            continue
+        if auto.find_element("home/drive_assets.png"):
+            if dismiss_attendance_popup():
+                continue
+            if auto.click_element("home/drive_assets.png"):
+                sleep(0.5)
+                continue
         auto.mouse_to_blank()
 
         loop_count -= 1
@@ -240,9 +244,12 @@ def thread_luxcavation(combat_count: int = 1):
 
             back_init_menu()
             continue
-        if auto.click_element("home/drive_assets.png"):
-            sleep(0.5)
-            continue
+        if auto.find_element("home/drive_assets.png"):
+            if dismiss_attendance_popup():
+                continue
+            if auto.click_element("home/drive_assets.png"):
+                sleep(0.5)
+                continue
         auto.mouse_to_blank()
         loop_count -= 1
         if loop_count < 20:

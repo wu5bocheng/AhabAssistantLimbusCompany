@@ -4,6 +4,7 @@ from module.automation import auto
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 from tasks.base import update_model_for_retry
+from tasks.base.attendance import dismiss_attendance_popup
 from tasks.base.retry import click_title_screen_safely, ensure_simulator_game_started, get_task_stall_timeout, retry
 from tasks.mirror.reward_card import get_reward_card
 
@@ -39,8 +40,14 @@ def back_init_menu(*, allow_restart: bool = True):
         if retry(allow_restart=allow_restart) is False:
             return False
 
-        if auto.click_element("home/window_assets.png") and auto.find_element("home/mail_assets.png", model="normal"):
-            return True
+        # The background home/drive icons remain visible behind the attendance
+        # modal, so check the modal before accepting the home screen.
+        if (auto.find_element("home/window_assets.png")
+                and auto.find_element("home/mail_assets.png", model="normal")):
+            if dismiss_attendance_popup():
+                continue
+            if auto.click_element("home/window_assets.png"):
+                return True
 
         if auto.find_element("base/notification_close_assets.png"):
             if not allow_restart:
