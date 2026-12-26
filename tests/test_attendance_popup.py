@@ -1,8 +1,8 @@
 import ast
+import re
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
-import re
 
 SOURCE = Path(__file__).resolve().parents[1] / "tasks/base/attendance.py"
 
