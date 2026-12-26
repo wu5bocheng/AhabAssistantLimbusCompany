@@ -43,11 +43,11 @@ def back_init_menu(*, allow_restart: bool = True):
         # The background home/drive icons remain visible behind the attendance
         # modal, so check the modal before accepting the home screen.
         if (auto.find_element("home/window_assets.png")
-                and auto.find_element("home/mail_assets.png", model="normal")):
-            if dismiss_attendance_popup():
-                continue
-            if auto.click_element("home/window_assets.png"):
-                return True
+                and auto.find_element("home/mail_assets.png", model="normal")
+                and dismiss_attendance_popup()):
+            continue
+        if auto.click_element("home/window_assets.png") and auto.find_element("home/mail_assets.png", model="normal"):
+            return True
 
         if auto.find_element("base/notification_close_assets.png"):
             if not allow_restart:
