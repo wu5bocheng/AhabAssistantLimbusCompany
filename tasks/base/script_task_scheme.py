@@ -124,16 +124,40 @@ def _run_lux_only(kind, total):
     log.info(f"单独刷{label}结束：确认胜利 {wins}/{total}")
 
 
+def prepare_auto_hard_mirror():
+    if not cfg.auto_hard_mirror:
+        return
+    once = cfg.auto_hard_mirror_once
+    if check_hard_mirror_time():
+        chance = 1 if once else 3
+        log.info(f"检测到新的困牢周期，设置困牢次数为{chance}")
+        cfg.set_value("last_auto_change", datetime.now().timestamp())
+        cfg.set_value("hard_mirror_chance", chance)
+        cfg.set_value("hard_mirror", True)
+        cfg.save(instant=True)
+    elif once:
+        # Keep the pending weekly round across process/host restarts.
+        chance = min(1, max(0, cfg.hard_mirror_chance))
+        if cfg.hard_mirror_chance != chance or bool(cfg.hard_mirror) != bool(chance):
+            cfg.set_value("hard_mirror_chance", chance)
+            cfg.set_value("hard_mirror", bool(chance))
+            cfg.save(instant=True)
+
+
+def complete_auto_hard_mirror():
+    if cfg.hard_mirror and cfg.auto_hard_mirror:
+        chance = max(0, cfg.hard_mirror_chance - 1)
+        cfg.set_value("hard_mirror_chance", chance)
+        if chance == 0:
+            cfg.set_value("hard_mirror", False)
+            if cfg.auto_hard_mirror_once:
+                log.info("本周困牢已完成，后续切换普牢")
+        cfg.save(instant=True)
+
+
 @begin_and_finish_time_log(task_name="一次镜牢")
 # 一次镜牢的过程
 def onetime_mir_process(team_setting: TeamSetting, team_num: int):
-    # 实时检查是否需要切换到困难镜牢
-    if cfg.auto_hard_mirror and check_hard_mirror_time():
-        log.info("检测到新的困牢周期，实时切换困难镜牢，设置困牢次数为3")
-        cfg.set_value("last_auto_change", datetime.now().timestamp())
-        cfg.set_value("hard_mirror", True)
-        cfg.set_value("hard_mirror_chance", 3)
-
     # 进行一次镜牢
     try:
         mirror_adventure = Mirror(team_setting, team_num)
@@ -351,6 +375,8 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
     cfg.normalize_and_sync_team_state(persist=False)
     # 开始执行镜牢任务
     while mir_times > 0:
+        # Switch before choosing a difficulty-compatible team.
+        prepare_auto_hard_mirror()
         # 检测配置的队伍能否顺利执行
         useful = False
         hard = bool(cfg.hard_mirror)
@@ -388,13 +414,9 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
             finish_times += 1
             # Commit the completed round before menu navigation, resource
             # refresh or GUI callbacks can fail.
+            complete_auto_hard_mirror()
             log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
             cfg.rotate_team_queue()
-            if cfg.hard_mirror and cfg.auto_hard_mirror:
-                chance = cfg.hard_mirror_chance - 1
-                cfg.set_value("hard_mirror_chance", chance)
-                if chance == 0:
-                    cfg.set_value("hard_mirror", False)
 
             # 更新进度条
             if active_hooks.on_mirror_progress is not None:

@@ -260,6 +260,9 @@ class ConfigModel(BaseModel):
     auto_hard_mirror: bool
     """周四自动切换困难镜牢"""
 
+    auto_hard_mirror_once: bool
+    """每周首次困难镜牢领取全部周加成"""
+
     last_auto_change: float
     """上次自动切换困难镜牢的时间戳"""
 
