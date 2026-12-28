@@ -1,3 +1,4 @@
+import re
 import time
 from time import sleep
 
@@ -214,6 +215,24 @@ def check_times(start_time, timeout=None, logs=True):
         return False
 
 
+def dismiss_level_cap_popup():
+    """Only confirm the optional identity level-cap announcement."""
+    position = auto.find_element("base/leave_up_confirm_assets.png", model="clam")
+    if position is None or auto.screenshot is None:
+        return False
+    w, h = auto.screenshot.size
+    texts = auto.get_text_from_screenshot(
+        (round(.20 * w), round(.25 * h), round(.80 * w), round(.55 * h))
+    )
+    title = re.sub(r"[^a-z]", "", " ".join(texts or []).lower())
+    if "identitymaxlvexpanded" not in title:
+        return False
+    log.info("检测到人格等级上限更新弹窗，确认后继续")
+    auto.mouse_click(*position)
+    sleep(.5)
+    return True
+
+
 def retry(*, allow_restart: bool = True):
     """重试连接。
 
@@ -259,6 +278,8 @@ def retry(*, allow_restart: bool = True):
             if auto.click_element("base/update_confirm_assets.png"):
                 continue
             click_title_screen_safely()
+            continue
+        if dismiss_level_cap_popup():
             continue
         if auto.click_element("base/only_option_assets.png", model="clam"):
             sleep(5)
