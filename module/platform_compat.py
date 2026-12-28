@@ -9,10 +9,9 @@ import shutil
 import subprocess
 import sys
 
-IS_WINDOWS = os.name == "nt"
-"""是否为 Windows 平台（pywin32 / UAC / Toast 等能力可用）"""
+from utils.os_flags import IS_LINUX as IS_LINUX
+from utils.os_flags import IS_WINDOWS as IS_WINDOWS
 
-IS_LINUX = sys.platform.startswith("linux")
 X11_BACKGROUND_INPUT = "x11_background"
 
 
