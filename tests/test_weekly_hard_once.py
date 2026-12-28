@@ -55,8 +55,9 @@ class WeeklyHardOnceTests(unittest.TestCase):
         Clock.current = real(2026, 12, 24, 6, tzinfo=tz)
         self.assertTrue(ns["check_hard_mirror_time"]())
 
-    def test_rewards_override_only_weekly_round(self):
+    def test_rewards_override_for_all_hard_runs(self):
         source = (ROOT / "tasks/mirror/mirror.py").read_text()
+        self.assertIn("self.weekly_hard_bonus = bool(self.hard_mode)", source)
         self.assertEqual(source.count("if cfg.no_weekly_bonuses and not self.weekly_hard_bonus:"), 2)
         self.assertEqual(source.count("if cfg.hard_mirror_single_bonuses and not self.weekly_hard_bonus:"), 2)
 
