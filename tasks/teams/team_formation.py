@@ -120,19 +120,33 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
     def verify(expected):
         # Hovering a portrait can cover its selected badge with a tooltip.
         auto.mouse_to_blank()
+        empty_frames = 0
         for _ in range(3):
-            if read_counts() == (len(expected), limit) and _selected_roster_slots(positions, scale) == expected:
+            frame = auto.take_screenshot()
+            if frame is None:
+                empty_frames = 0
+                continue
+            observed = read_counts(frame)
+            slots = _selected_roster_slots(positions, scale)
+            if observed == (len(expected), limit) and slots == expected:
                 return True
-        return False
+            # An empty roster dims the zero. Accept missing OCR only when all
+            # three fresh team frames show no selected badges or conflicting count.
+            if not expected and observed is None and slots == expected and auto.find_element(
+                "teams/identify_assets.png", model="clam"
+            ):
+                empty_frames += 1
+            else:
+                empty_frames = 0
+            log.debug(f"刷本编队校验：预期 {sorted(expected)}，人数 {observed}，选中 {slots}")
+        return empty_frames == 3
 
     previous = _selected_roster_slots(positions, scale)
     if previous is None or len(previous) != selected:
         log.warning("刷本编队：当前已选头像与人数不一致，取消开战")
         return False
-    for slot in sorted(previous):
-        if auto.mouse_click(*positions[slot - 1]) is False:
-            return False
-        sleep(max(0.15, cfg.mouse_action_interval))
+    if previous:
+        clean_team()
     if not verify(set()):
         log.warning("刷本编队：未验证清空出战名单，取消开战")
         return False
@@ -295,8 +309,9 @@ def prepare_lux_roster(start_button, *, roster=None):
         int(right + 25 * scale), int(bottom - 85 * scale),
     )
 
-    def read_count():
-        frame = auto.take_screenshot()
+    def read_count(frame=None):
+        if frame is None:
+            frame = auto.take_screenshot()
         if frame is None:
             return None
         if counts := read_participant_count(auto.get_text_from_screenshot(count_area)):
