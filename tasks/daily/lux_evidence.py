@@ -51,9 +51,13 @@ def preserve_result(kind, outcome, reason):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         filename = f"{datetime.now():%Y%m%d-%H%M%S}-{kind}-{outcome}-{uuid4().hex[:8]}.png"
         path = directory / filename
-        if auto.screenshot is None:
+        # Preserve the exact frame that caused the failure (not a later screen).
+        frame = auto.screenshot
+        if frame is None:
             raise ValueError("no frame")
-        auto.screenshot.save(path, format="PNG")
+        frame.save(path, format="PNG")
+        if outcome is not LuxOutcome.VICTORY:
+            log.warning(f"刷本失败截图已保存：{path.resolve()}")
         return LuxResult(outcome, reason, str(path))
     except (OSError, ValueError):
         log.warning("无法保存刷本画面", exc_info=True)
