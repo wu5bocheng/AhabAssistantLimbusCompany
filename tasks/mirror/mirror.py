@@ -221,13 +221,15 @@ class Mirror:
                 break
             if auto.click_element("mirror/road_to_mir/resume_assets.png"):
                 break
+            # The confirmation dialog overlays the lobby, whose Enter button
+            # may still match. Handle the foreground confirmation first.
+            if auto.click_element("mirror/road_to_mir/enter_mirror_assets.png", threshold=0.78):
+                break
             if auto.find_element("mirror/road_to_mir/enter_assets.png"):
                 self.ensure_standard_lobby()
                 if auto.click_element("mirror/road_to_mir/enter_assets.png", take_screenshot=True):
                     sleep(0.5)
                 continue
-            if auto.click_element("mirror/road_to_mir/enter_mirror_assets.png", threshold=0.78):
-                break
             if auto.click_element("home/mirror_dungeons_assets.png"):
                 continue
             if auto.find_element("home/inferno_bus_assets.png") and not auto.find_element(
