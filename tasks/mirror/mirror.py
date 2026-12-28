@@ -95,10 +95,7 @@ class Mirror:
         self.first_battle = True  # 判断是否首次进入战斗，如果是则重新配队
         self.hard_mode = cfg.hard_mirror
         self.hard_reward_eligible = self.hard_mode  # 第一层是否以困难模式进行
-        self.weekly_hard_bonus = bool(
-            self.hard_mode and cfg.auto_hard_mirror and cfg.auto_hard_mirror_once
-            and cfg.hard_mirror_chance > 0
-        )
+        self.weekly_hard_bonus = bool(self.hard_mode)
         self.use_custom_theme_pack_weight = team_setting.use_custom_theme_pack_weight  # 是否启用自定义主题包权重
         # 统计时间
         self.find_road_total_time = 0
