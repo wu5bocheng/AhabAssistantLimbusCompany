@@ -20,7 +20,7 @@ def test_resume_never_falls_back_to_unbounded_start(args):
 def test_resume_uses_budget_without_changing_profile_and_checkpoints_before_cleanup(monkeypatch):
     remaining = parse_mirror_resume(["resume-mirror", "3"])
     settings = SimpleNamespace(
-        set_mirror_count=12, infinite_dungeons=False, save_rewards=False, hard_mirror=False,
+        set_mirror_count=12, infinite_dungeons=False, save_rewards=False, hard_mirror=False, auto_hard_mirror=False,
         teams_active_queue=[1], config=SimpleNamespace(teams={"1": SimpleNamespace(fixed_team_use=False)}),
         get_value=lambda key: [True], normalize_and_sync_team_state=Mock(), rotate_team_queue=Mock(),
     )
