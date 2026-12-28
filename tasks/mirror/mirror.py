@@ -358,11 +358,11 @@ class Mirror:
                     self.mirror_map.refresh_floor(self.floor, reset=True)
                     if self.floor > 0:
                         self._enter_hard_mode_if_needed()
-                        switch_theme_pack_difficulty(self.hard_mode)
-                        if self.hard_mode:
-                            if get_theme_pack_difficulty() != "hard":
-                                raise cannotOperateGameError("无法确认困难主题包难度，保留现场")
-                            log.info(f"第{self.floor}层困难主题包已确认")
+                    switch_theme_pack_difficulty(self.hard_mode)
+                    if self.hard_mode:
+                        if get_theme_pack_difficulty() != "hard":
+                            raise cannotOperateGameError("无法确认困难主题包难度，保留现场")
+                        log.info(f"第{self.floor}层困难主题包已确认")
                 select_theme_pack(self.hard_mode, self.floor, self.team_order, self.use_custom_theme_pack_weight)
                 if self.re_formation_each_floor:
                     self.first_battle = True
