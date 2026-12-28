@@ -94,7 +94,7 @@ class Battle:
     @staticmethod
     def to_lux_battle(on_start, *, roster=None):
         """Validate the roster and send one Start. The fight verifies the transition."""
-        from tasks.teams.team_formation import prepare_lux_roster
+        from tasks.teams.lux_roster import prepare_lux_roster
 
         if auto.take_screenshot() is None or not auto.find_element("teams/identify_assets.png", model="clam"):
             return False
