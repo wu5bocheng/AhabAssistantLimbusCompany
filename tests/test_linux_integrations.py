@@ -15,8 +15,9 @@ if not sys.platform.startswith("linux"):
 from app import linux_toast, windows_toast
 from module import hotkey_listener, platform_compat
 from module.automation.input_handlers import linux_input
-from module.system import power as system_actions
-from module.system import scheduler as schedule_helper
+from module.system import linux_power as system_actions
+from module.system import linux_scheduler as schedule_helper
+from module.system import power, scheduler
 from module.system import secret_store as utils
 
 
@@ -158,12 +159,12 @@ def test_linux_keep_awake_reuses_and_releases_one_inhibitor(monkeypatch):
     process.poll.return_value = None
     popen = Mock(return_value=process)
     monkeypatch.setattr(system_actions.subprocess, "Popen", popen)
-    system_actions._apply_linux_power_keep_awake(True)
-    system_actions._apply_linux_power_keep_awake(True)
+    system_actions.apply_power_keep_awake(True)
+    system_actions.apply_power_keep_awake(True)
     popen.assert_called_once()
-    system_actions._apply_linux_power_keep_awake(False)
+    system_actions.apply_power_keep_awake(False)
     process.terminate.assert_not_called()
-    system_actions._apply_linux_power_keep_awake(False)
+    system_actions.apply_power_keep_awake(False)
     process.terminate.assert_called_once()
 
 
@@ -195,3 +196,20 @@ def test_linux_secrets_read_legacy_lnx1_configuration(monkeypatch, tmp_path):
     monkeypatch.setattr(utils, "_KEY_FILE", str(key_file))
     monkeypatch.setattr(utils, "IS_WINDOWS", False)
     assert utils.decrypt_string("LNX1:mDllyJCAhNlpmA==") == "legacy cdk"
+
+
+def test_linux_system_dispatch_uses_platform_backends(monkeypatch):
+    monkeypatch.setattr(scheduler, "IS_WINDOWS", False)
+    monkeypatch.setattr(scheduler, "IS_LINUX", True)
+    assert isinstance(scheduler.ScheduleHelper()._impl, schedule_helper.ScheduleHelper_Linux)
+
+    monkeypatch.setattr(power, "IS_WINDOWS", False)
+    monkeypatch.setattr(power, "IS_LINUX", True)
+    keep_awake = Mock()
+    perform = Mock()
+    monkeypatch.setattr(system_actions, "apply_power_keep_awake", keep_awake)
+    monkeypatch.setattr(system_actions, "run_power_action", perform)
+    power.apply_power_keep_awake(True)
+    power.run_power_action(power.POWER_ACTION_SLEEP)
+    keep_awake.assert_called_once_with(True)
+    perform.assert_called_once_with(power.POWER_ACTION_SLEEP)
