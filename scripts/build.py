@@ -86,9 +86,6 @@ if IS_WINDOWS:
         "PySide6/Qt6Pdf.dll",  # pdf文件
         "PySide6/Qt6Network.dll",  # 网络相关
         "PySide6/QtNetwork.pyd",
-        # rapidocr自带的模型文件，我们只用PPV4模型，可以删掉V5的
-        "rapidocr/models/ch_PP-OCRv5_rec_mobile_infer.onnx",
-        "rapidocr/models/ch_PP-OCRv5_mobile_det.onnx",
         # opencv的videoio插件，我们不需要
         "cv2/opencv_videoio_ffmpeg4110_64.dll",
     ]
