@@ -1381,8 +1381,10 @@ class Mirror:
             if select_sinner_for_check():
                 continue
 
-            # 如果在战斗中或回到镜牢路线图中，则跳出循环
+            # 如果在战斗中、进入配队界面或回到镜牢路线图中，则跳出循环
             if auto.find_element("battle/turn_assets.png"):
+                break
+            if auto.find_element("teams/identify_assets.png"):
                 break
             if auto.find_element("mirror/road_in_mir/legend_assets.png"):
                 break
