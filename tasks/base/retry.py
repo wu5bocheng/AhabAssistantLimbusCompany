@@ -225,7 +225,7 @@ def dismiss_level_cap_popup():
         (round(.20 * w), round(.25 * h), round(.80 * w), round(.55 * h))
     )
     title = re.sub(r"[^a-z]", "", " ".join(texts or []).lower())
-    if "identitymaxlvexpanded" not in title:
+    if not re.search(r"identitymaxl[vu]expanded", title):
         return False
     log.info("检测到人格等级上限更新弹窗，确认后继续")
     auto.mouse_click(*position)
