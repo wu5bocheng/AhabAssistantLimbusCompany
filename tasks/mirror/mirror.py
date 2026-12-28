@@ -33,7 +33,7 @@ from tasks.mirror.search_road import (
     search_road_farthest_distance,
     search_road_simple_keyboard,
 )
-from tasks.mirror.select_theme_pack import select_theme_pack, switch_theme_pack_difficulty
+from tasks.mirror.select_theme_pack import get_theme_pack_difficulty, select_theme_pack, switch_theme_pack_difficulty
 from tasks.teams.team_formation import check_team, load_team_code_in_game, select_battle_team, team_formation
 from utils.image_utils import ImageUtils
 
@@ -153,7 +153,7 @@ class Mirror:
 
     @staticmethod
     def lobby_toggle_state():
-        # The current lobby labels the red toggle ON and normal mode OFF.
+        # Parallel Superposition (Infinity Mirror) is independent of floor difficulty.
         # Only trust explicit OCR tokens; a missing token is not OFF.
         bbox = auto.get_template_position("mirror/road_to_mir/infinity_mirror_bbox.png", "bbox")
         if bbox is None:
@@ -164,14 +164,16 @@ class Mirror:
         words = auto.get_text_from_screenshot(crop)
         return parse_lobby_toggle(words)
 
-    def ensure_lobby_difficulty(self):
-        target = "on" if self.hard_mode else "off"
+    def ensure_standard_lobby(self):
+        # Standard Mirror supports both Normal and Hard theme packs. Infinity
+        # has a separate unlock requirement and is not this workflow.
+        target = "off"
         for _ in range(3):
             if auto.take_screenshot() is None:
                 continue
             current = self.lobby_toggle_state()
             if current == target:
-                log.info(f"镜牢入口模式已确认: {target.upper()}")
+                log.info(f"平行叠加模式已确认: {target.upper()}")
                 return
             if current is None:
                 sleep(0.5)
@@ -184,9 +186,9 @@ class Mirror:
                 auto.mouse_click(*center)
             sleep(1)
         if auto.take_screenshot() is not None and self.lobby_toggle_state() == target:
-            log.info(f"镜牢入口模式已确认: {target.upper()}")
+            log.info(f"平行叠加模式已确认: {target.upper()}")
             return
-        raise cannotOperateGameError(f"无法确认镜牢入口模式 {target.upper()}，保留现场")
+        raise cannotOperateGameError(f"无法确认平行叠加模式 {target.upper()}，保留现场")
 
     def road_to_mir(self):
         loop_count = 30
@@ -220,7 +222,7 @@ class Mirror:
             if auto.click_element("mirror/road_to_mir/resume_assets.png"):
                 break
             if auto.find_element("mirror/road_to_mir/enter_assets.png"):
-                self.ensure_lobby_difficulty()
+                self.ensure_standard_lobby()
                 if auto.click_element("mirror/road_to_mir/enter_assets.png", take_screenshot=True):
                     sleep(0.5)
                 continue
@@ -357,6 +359,10 @@ class Mirror:
                     if self.floor > 0:
                         self._enter_hard_mode_if_needed()
                         switch_theme_pack_difficulty(self.hard_mode)
+                        if self.hard_mode:
+                            if get_theme_pack_difficulty() != "hard":
+                                raise cannotOperateGameError("无法确认困难主题包难度，保留现场")
+                            log.info(f"第{self.floor}层困难主题包已确认")
                 select_theme_pack(self.hard_mode, self.floor, self.team_order, self.use_custom_theme_pack_weight)
                 if self.re_formation_each_floor:
                     self.first_battle = True
