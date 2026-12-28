@@ -38,6 +38,11 @@ class LevelCapPopupTests(unittest.TestCase):
         self.assertTrue(self.dismiss())
         self.auto.mouse_click.assert_called_once_with(605, 535)
 
+    def test_observed_ocr_v_read_as_u(self):
+        self.auto.get_text_from_screenshot.return_value = ["60~65", "Identity Max Lu. Expanded"]
+        self.assertTrue(self.dismiss())
+        self.auto.mouse_click.assert_called_once_with(605, 535)
+
 
 if __name__ == "__main__":
     unittest.main()
