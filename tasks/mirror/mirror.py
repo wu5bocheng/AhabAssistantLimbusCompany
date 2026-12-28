@@ -47,6 +47,11 @@ def to_log_with_time(msg, elapsed_time):
     log.info(f"{msg} 总耗时:{time_string}")
 
 
+def parse_lobby_toggle(words):
+    states = set(re.findall(r"(?<![a-z])(?:on|off)(?![a-z])", " ".join(words).lower()))
+    return states.pop() if len(states) == 1 else None
+
+
 class Mirror:
     def __init__(self, team_setting: TeamSetting, team_num: int):
         team_setting = team_setting.model_copy(deep=True)  # 避免修改原始配置
@@ -149,6 +154,43 @@ class Mirror:
             if self.floor == 1:
                 self.hard_reward_eligible = True
 
+    @staticmethod
+    def lobby_toggle_state():
+        # The current lobby labels the red toggle ON and normal mode OFF.
+        # Only trust explicit OCR tokens; a missing token is not OFF.
+        bbox = auto.get_template_position("mirror/road_to_mir/infinity_mirror_bbox.png", "bbox")
+        if bbox is None:
+            return None
+        scale = cfg.set_win_size / 1440
+        crop = (int(bbox[2] - 150 * scale), int(bbox[1] - 18 * scale),
+                int(bbox[2] + 150 * scale), int(bbox[3] + 18 * scale))
+        words = auto.get_text_from_screenshot(crop)
+        return parse_lobby_toggle(words)
+
+    def ensure_lobby_difficulty(self):
+        target = "on" if self.hard_mode else "off"
+        for _ in range(3):
+            if auto.take_screenshot() is None:
+                continue
+            current = self.lobby_toggle_state()
+            if current == target:
+                log.info(f"镜牢入口模式已确认: {target.upper()}")
+                return
+            if current is None:
+                sleep(0.5)
+                continue
+            if not auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png"):
+                # The same button changes colour between ON and OFF.
+                center = auto.get_template_position("mirror/road_to_mir/infinity_mirror_enter_assets.png")
+                if center is None:
+                    raise cannotOperateGameError("无法定位镜牢模式开关")
+                auto.mouse_click(*center)
+            sleep(1)
+        if auto.take_screenshot() is not None and self.lobby_toggle_state() == target:
+            log.info(f"镜牢入口模式已确认: {target.upper()}")
+            return
+        raise cannotOperateGameError(f"无法确认镜牢入口模式 {target.upper()}，保留现场")
+
     def road_to_mir(self):
         loop_count = 30
         auto.model = "clam"
@@ -180,20 +222,13 @@ class Mirror:
                 break
             if auto.click_element("mirror/road_to_mir/resume_assets.png"):
                 break
+            if auto.find_element("mirror/road_to_mir/enter_assets.png"):
+                self.ensure_lobby_difficulty()
+                if auto.click_element("mirror/road_to_mir/enter_assets.png", take_screenshot=True):
+                    sleep(0.5)
+                continue
             if auto.click_element("mirror/road_to_mir/enter_mirror_assets.png", threshold=0.78):
                 break
-            infinity_bbox = ImageUtils.get_bbox(ImageUtils.load_image("mirror/road_to_mir/infinity_mirror_bbox.png"))
-            infinity_bbox = (
-                infinity_bbox[2] - 70,
-                infinity_bbox[1],
-                infinity_bbox[2] + 100,
-                infinity_bbox[3],
-            )  # 临时修复措施，调整裁切大小
-            if not auto.find_text_element(["off", "ff", "of"], infinity_bbox):
-                auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png", take_screenshot=True)
-            if auto.click_element("mirror/road_to_mir/enter_assets.png"):
-                sleep(0.5)
-                continue
             if auto.click_element("home/mirror_dungeons_assets.png"):
                 continue
             if auto.find_element("home/inferno_bus_assets.png") and not auto.find_element(
@@ -540,7 +575,7 @@ class Mirror:
                     break
                 continue
             # 在镜牢界面，进入镜牢
-            if auto.click_element("mirror/road_to_mir/enter_assets.png"):
+            if auto.find_element("mirror/road_to_mir/enter_assets.png"):
                 if self.road_to_mir() and self.bequest_from_the_previous_game:
                     break
                 continue
