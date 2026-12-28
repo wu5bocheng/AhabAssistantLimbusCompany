@@ -89,8 +89,8 @@ from app.workers.update import check_update
 from module.config import cfg
 from module.logger import log
 from module.my_error.my_error import settingsTypeError
-from utils.schedule_helper import ScheduleHelper
-from utils.utils import decrypt_string, encrypt_string
+from module.system.scheduler import ScheduleHelper
+from module.system.secret_store import decrypt_string, encrypt_string
 
 
 class CheckBoxWithButton(QFrame):

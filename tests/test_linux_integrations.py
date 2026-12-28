@@ -13,9 +13,11 @@ if not sys.platform.startswith("linux"):
     pytest.skip("Linux desktop integration", allow_module_level=True)
 
 from app import linux_toast, windows_toast
-from module import hotkey_listener, platform_compat, system_actions
+from module import hotkey_listener, platform_compat
 from module.automation.input_handlers import linux_input
-from utils import schedule_helper, utils
+from module.system import power as system_actions
+from module.system import scheduler as schedule_helper
+from module.system import secret_store as utils
 
 
 @pytest.fixture(autouse=True)
