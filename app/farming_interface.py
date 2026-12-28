@@ -581,9 +581,9 @@ class FarmingInterfaceLeft(QWidget):
         if cfg.mirror:
             # 判断是否启用了自动切换困牢
             if cfg.auto_hard_mirror and cfg.auto_hard_mirror_once:
-                from tasks.base.script_task_scheme import prepare_auto_hard_mirror
+                from tasks.mirror.weekly_policy import prepare_auto_hard_mirror
 
-                prepare_auto_hard_mirror()
+                prepare_auto_hard_mirror(cfg)
             elif cfg.auto_hard_mirror:
                 from datetime import datetime
 
