@@ -2,9 +2,11 @@
 
 import os
 from pathlib import PurePosixPath, PureWindowsPath
-from time import time
+from time import monotonic, time
 
 import psutil
+
+from module.platform_compat import open_uri
 
 _PROCESS_GONE = (psutil.NoSuchProcess, psutil.AccessDenied)
 _LAUNCHERS = {"steam-runtime-launch-client", "reaper", "srt-bwrap", "pv-adverb", "steam.exe", "python3"}
@@ -15,6 +17,7 @@ class ProtonSession:
     def __init__(self, app_id: str, executable: str):
         self.app_id = app_id
         self.executable = PureWindowsPath(executable).name.casefold()
+        self._launch_requested_at = None
 
     def _is_game(self, proc):
         name = proc.info["name"].casefold()
@@ -101,7 +104,25 @@ class ProtonSession:
             return False
         return self._stop_residue(residue, logger)
 
+    def start(self, logger, game_url: str) -> bool:
+        if self.game_processes() or self.launching():
+            return True
+        now = monotonic()
+        if self._launch_requested_at is not None and now - self._launch_requested_at < LAUNCH_GRACE:
+            return True
+        try:
+            if not self.cleanup(logger):
+                return bool(self.game_processes()) or self.launching()
+            open_uri(game_url)
+            self._launch_requested_at = monotonic()
+            logger.info("使用steam命令启动游戏")
+            return True
+        except Exception as e:
+            logger.error(f"启动 Steam 游戏失败: {e}")
+            return False
+
     def stop(self, logger):
+        self._launch_requested_at = None
         # Snapshot before stopping the main process, so a new Steam launch
         # started during shutdown is not swept up as part of the old session.
         current_game = self.game_processes()

@@ -64,3 +64,21 @@ def test_cleanup_does_not_interrupt_a_new_launch_or_live_game(monkeypatch):
     assert not session.cleanup(Mock())
     wine.terminate.assert_not_called()
     wrapper.terminate.assert_not_called()
+
+
+def test_launch_grace_prevents_duplicate_steam_requests_and_resets_on_stop(monkeypatch):
+    session = _session(monkeypatch, [])
+    logger = Mock()
+    launch = Mock()
+    clock = [100]
+    monkeypatch.setattr(proton, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(proton, "open_uri", launch)
+    url = f"steam://rungameid/{APP}"
+
+    assert session.start(logger, url)
+    clock[0] += 1
+    assert session.start(logger, url)
+    launch.assert_called_once_with(url)
+    assert session.stop(logger)
+    assert session.start(logger, url)
+    assert launch.call_count == 2

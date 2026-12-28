@@ -14,6 +14,7 @@ if not sys.platform.startswith("linux"):
 from dbus_next import Message, MessageType, Variant
 
 from module import platform_compat
+from module.automation import linux_screenshot
 from module.automation import screenshot as screenshot_module
 from module.automation.input_handlers import linux_input, wayland_backend
 from module.automation.input_handlers.wayland_portal import (
@@ -327,14 +328,16 @@ def test_wayland_prepare_requests_authorization_after_window_is_ready(monkeypatc
 
 
 def test_wayland_screenshot_failure_does_not_capture_xwayland_root(monkeypatch):
-    handle = SimpleNamespace(rect=lambda _client: (100, 100, 1540, 1180), bring_window_into_view=Mock())
+    handle = SimpleNamespace(rect=lambda _client: (100, 100, 1540, 1180), bring_window_into_view=Mock(), is_viewable=True)
     monkeypatch.setattr(screenshot_module.screen, "handle", handle)
-    monkeypatch.setattr(screenshot_module, "is_wayland_session", lambda: True)
+    monkeypatch.setattr(linux_screenshot, "is_wayland_session", lambda: True)
     monkeypatch.setattr(screenshot_module, "IS_WINDOWS", False)
-    monkeypatch.setattr(screenshot_module.ScreenShot, "take_screenshot_x11", Mock(side_effect=RuntimeError("empty")))
+    capture = Mock(side_effect=RuntimeError("empty"))
+    monkeypatch.setattr(linux_screenshot, "take_screenshot_x11", capture)
     fallback = Mock()
-    monkeypatch.setattr(screenshot_module.ScreenShot, "take_screenshot_mss", fallback)
+    monkeypatch.setattr(linux_screenshot, "take_screenshot_mss", fallback)
     assert screenshot_module.ScreenShot.take_screenshot() is None
+    capture.assert_called_once()
     fallback.assert_not_called()
 
 

@@ -12,6 +12,7 @@ if not sys.platform.startswith("linux"):
     pytest.skip("Linux desktop backend", allow_module_level=True)
 
 from module.automation import automation as automation_module
+from module.automation import linux_screenshot
 from module.automation import screenshot as screenshot_module
 from module.automation.input_handlers import linux_input
 from module.game_and_screen.x11_handle import X11Handle
@@ -33,7 +34,7 @@ def test_linux_screenshot_returns_none_without_valid_window(monkeypatch) -> None
     monkeypatch.setattr(screenshot_module, "IS_WINDOWS", False)
 
     capture = Mock(side_effect=AssertionError("截图不应在无窗口时执行"))
-    monkeypatch.setattr(screenshot_module.ScreenShot, "take_screenshot_x11", capture)
+    monkeypatch.setattr(linux_screenshot, "take_screenshot_x11", capture)
 
     assert screenshot_module.ScreenShot.take_screenshot() is None
     capture.assert_not_called()
@@ -43,7 +44,7 @@ def test_linux_screenshot_returns_none_for_empty_startup_frame(monkeypatch) -> N
     _set_linux_window(monkeypatch, (100, 100, 1540, 1180))
     monkeypatch.setattr(screenshot_module, "IS_WINDOWS", False)
     monkeypatch.setattr(
-        screenshot_module.ScreenShot,
+        linux_screenshot,
         "take_screenshot_x11",
         Mock(return_value=Image.new("L", (1440, 1080), 0)),
     )
@@ -181,3 +182,26 @@ def test_linux_team_scroll_uses_input_gate_and_escapes_long_press(monkeypatch, g
     assert plan[1] == ((110, 180), 0)
     assert plan[-1][0] == (110, -180)
     assert drag.call_args.kwargs["move_back"] is False
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_linux_capture_only_falls_back_to_desktop_for_active_foreground(monkeypatch, background):
+    _set_linux_window(monkeypatch, (100, 100, 1540, 1180))
+    monkeypatch.setattr(linux_screenshot.screen.handle, "isActive", True, raising=False)
+    monkeypatch.setattr(linux_screenshot, "uses_x11_background_input", lambda _: background)
+    monkeypatch.setattr(linux_screenshot, "is_wayland_session", lambda: False)
+    capture = Mock(side_effect=RuntimeError("window capture failed"))
+    fallback = Mock(return_value=Image.new("L", (1440, 1080), 1))
+    desktop = Mock()
+    monkeypatch.setattr(linux_screenshot, "take_screenshot_x11", capture)
+    monkeypatch.setattr(linux_screenshot, "take_screenshot_mss", fallback)
+
+    result = linux_screenshot.capture(True, desktop)
+    capture.assert_called_once_with(True)
+    if background:
+        assert result is None
+        fallback.assert_not_called()
+    else:
+        assert result is fallback.return_value
+        fallback.assert_called_once_with(True)
+    desktop.assert_not_called()

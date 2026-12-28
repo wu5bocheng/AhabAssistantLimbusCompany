@@ -1,5 +1,5 @@
 import os
-from time import monotonic, sleep, time
+from time import sleep, time
 
 import psutil
 
@@ -7,7 +7,7 @@ from module.config import cfg
 from module.platform_compat import IS_LINUX, IS_WINDOWS, open_uri
 from utils.singletonmeta import SingletonMeta
 
-from .proton_session import LAUNCH_GRACE, ProtonSession
+from .proton_session import ProtonSession
 
 
 class Game(metaclass=SingletonMeta):
@@ -20,7 +20,6 @@ class Game(metaclass=SingletonMeta):
         self.last_check_time = None
         self.check_in_short_time = 0
         self._session = ProtonSession("1973530", self.process_name) if IS_LINUX else None
-        self._launch_requested_at = None
 
     def check_game_alive(self):
         """判断游戏本体是否运行；Steam/Proton 启动器不算游戏进程。"""
@@ -47,7 +46,7 @@ class Game(metaclass=SingletonMeta):
     def start_game(self) -> bool:
         """启动游戏"""
         if self._session is not None:
-            return self._start_proton_game()
+            return self._session.start(self.log, self.game_url)
         if self.check_game_alive():
             if self.last_check_time is None or time() - self.last_check_time > 60:
                 self.last_check_time = time()
@@ -81,23 +80,6 @@ class Game(metaclass=SingletonMeta):
         except Exception as e:
             self.log.error(f"启动游戏时发生错误：{e}")
         return False
-
-    def _start_proton_game(self) -> bool:
-        if self.check_game_alive() or self._session.launching():
-            return True
-        now = monotonic()
-        if self._launch_requested_at is not None and now - self._launch_requested_at < LAUNCH_GRACE:
-            return True
-        try:
-            if not self._session.cleanup(self.log):
-                return self.check_game_alive() or self._session.launching()
-            open_uri(self.game_url)
-            self._launch_requested_at = monotonic()
-            self.log.info("使用steam命令启动游戏")
-            return True
-        except Exception as e:
-            self.log.error(f"启动 Steam 游戏失败: {e}")
-            return False
 
     def stop_proton_game(self) -> bool:
         """关闭游戏与该 Steam App 的 Wine 残留，不关闭 Steam 客户端。"""

@@ -21,22 +21,22 @@ class WeeklyHardOnceTests(unittest.TestCase):
         cfg.set_value = lambda key, value: setattr(cfg, key, value)
         cfg.save = lambda **kw: snapshots.append((cfg.hard_mirror, cfg.hard_mirror_chance))
         reset = [True]
-        ns = load_functions("tasks/base/script_task_scheme.py",
+        ns = load_functions("tasks/mirror/weekly_policy.py",
                             {"prepare_auto_hard_mirror", "complete_auto_hard_mirror"},
-                            dict(cfg=cfg, datetime=datetime, check_hard_mirror_time=lambda: reset[0],
+                            dict(datetime=datetime, check_hard_mirror_time=lambda: reset[0],
                                  log=SimpleNamespace(info=lambda message: None)))
         prepare, complete = ns["prepare_auto_hard_mirror"], ns["complete_auto_hard_mirror"]
-        prepare()
+        prepare(cfg)
         self.assertEqual(snapshots[-1], (True, 1))
         reset[0] = False
-        prepare() # restart after failure
+        prepare(cfg) # restart after failure
         self.assertTrue(cfg.hard_mirror)
-        complete()
+        complete(cfg)
         self.assertEqual(snapshots[-1], (False, 0))
-        prepare()
+        prepare(cfg)
         self.assertFalse(cfg.hard_mirror)
         reset[0] = True
-        prepare()
+        prepare(cfg)
         self.assertEqual(snapshots[-1], (True, 1))
 
     def test_reset_at_thursday_six_kst(self):
