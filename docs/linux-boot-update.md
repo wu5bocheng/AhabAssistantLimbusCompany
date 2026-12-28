@@ -15,3 +15,16 @@ Free Trial 2 上可以用 `journalctl -u aalc-lab-release.service -b` 查看本�
 「日常任务 → 常规 → 沿用镜牢编队和出战顺序」同时适用于日常和单独刷本。
 开启后，从镜牢队列里读取当前难度第一个可用的队伍，沿用其游戏内编队编号与出战顺序。
 修改镜牢队伍设置后会同步生效；刷本不会轮转镜牢队列。如果关卡限制人数，只选出战顺序靠前的成员。
+
+## 镜牢 Boss 退出诊断
+
+镜牢退出、战败、识别耗尽与战斗超时会记录原因和楼层，触发画面保存在
+`logs/mirror-failures/`（最多保留最近 40 张）。战斗硬超时保持不变。
+云机个人配置可在任务停止、AALC 退出后，使用已有配置更新脚本仅应用
+「战斗直至全灭」和 Team 1 第五层商店（其他楼层、周加成与换体次数不变）：
+
+```sh
+.venv/bin/python deploy/limbus-remote/host/libexec/aalc-apply-task-defaults.py config.yaml --mirror-retry
+```
+
+更新配置后再启动 AALC，避免正在运行的应用覆盖配置。

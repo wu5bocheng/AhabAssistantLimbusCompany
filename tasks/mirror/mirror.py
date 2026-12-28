@@ -21,6 +21,7 @@ from tasks.base.make_enkephalin_module import make_enkephalin_module
 from tasks.base.retry import check_times, retry
 from tasks.battle import battle
 from tasks.battle.battle import DefenseForSoloState
+from tasks.battle.mirror_evidence import record_mirror_failure
 from tasks.event import event_handling
 from tasks.event.skill_check import is_sinner_check, select_sinner_for_check
 from tasks.mirror.get_floor import get_floor
@@ -141,6 +142,7 @@ class Mirror:
             prioritize_skill_3=self.prioritize_skill_3,
             defense_first_round=self.defense_first_round,
             defense_for_solo_state=self.defense_for_solo_state,
+            mirror_floor=self.floor,
         )
         self.battle_total_time += elapsed
 
@@ -452,6 +454,7 @@ class Mirror:
                 continue
 
             if battle.reached_defeat_limit(self.defense_for_solo_state):
+                record_mirror_failure("defeat-limit", self.floor, auto.screenshot, f"defeats={battle.fail_times}")
                 battle.fail_times = 0
                 self.re_start()
                 preparing = True
@@ -466,6 +469,7 @@ class Mirror:
                         # 会被下面的 continue 绕过通用防卡死计数，因此单独限制重试。
                         if self.solo_formation_attempts >= 3:
                             log.warning("小指良单通连续编队失败，放弃本次镜牢并重开")
+                            record_mirror_failure("solo-formation-failed", self.floor, auto.screenshot)
                             self.re_start()
                             preparing = True
                             continue
@@ -490,6 +494,7 @@ class Mirror:
                     continue_mirror = check_team()
                     # 如果还有至少5人能战斗就继续，不然就退出重开
                     if continue_mirror is False and self.first_battle is False:
+                        record_mirror_failure("insufficient-survivors", self.floor, auto.screenshot)
                         self.re_start()
                         preparing = True
                 if auto.click_element("battle/chaim_to_battle_assets.png") or auto.click_element(
@@ -631,6 +636,7 @@ class Mirror:
                 if back_menu_count > 5:
                     raise backMainWinError("镜牢道中出错,请手动操作重试")
                 log.error("镜牢道中识别失败次数达到最大值,正在返回主界面")
+                record_mirror_failure("mirror-recognition-exhausted", self.floor, auto.screenshot)
                 back_init_menu()
                 back_menu_count += 1
                 main_loop_count = 250
@@ -1344,6 +1350,7 @@ class Mirror:
             if auto.click_element("mirror/road_in_mir/towindow&forfeit_confirm_assets.png"):
                 break
             if auto.click_element("mirror/road_in_mir/forfeit_assets.png"):
+                record_mirror_failure("forfeit-click", self.floor, auto.screenshot)
                 time.sleep(1)
                 continue
             if auto.click_element("battle/give_up_assets.png"):
@@ -1494,6 +1501,7 @@ class Mirror:
                 log.debug("识别模式切换到激进模式")
             if loop_count < 0:
                 log.error("无法解决事件,尝试回到初始界面")
+                record_mirror_failure("event-recognition-exhausted", self.floor, auto.screenshot)
                 back_init_menu()
                 break
 

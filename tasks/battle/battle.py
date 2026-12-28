@@ -17,6 +17,7 @@ from module.ocr import ocr
 from tasks import sins
 from tasks.base.retry import retry
 from tasks.battle.enemy_skill_detector import find_enemy_skills
+from tasks.battle.mirror_evidence import record_mirror_failure
 from tasks.event.skill_check import select_sinner_for_check
 from utils.image_utils import ImageUtils
 from utils.utils import find_skill3
@@ -297,6 +298,7 @@ class Battle:
         prioritize_skill_3=False,
         on_lux_reward: Callable[[str], None] | None = None,
         lux_kind: str | None = None,
+        mirror_floor: int | None = None,
     ):
         chance = self.INIT_CHANCE
         waiting = self._update_wait_time()
@@ -345,7 +347,10 @@ class Battle:
                 continue
             if auto.get_restore_time() is not None:
                 start_time = max(start_time, auto.get_restore_time())
-            if infinite_battle is False and check_times(start_time, timeout=900 + 300 * combat_count, logs=False):
+            timeout = 900 + 300 * combat_count
+            if mirror_floor is not None and not infinite_battle and time.time() - start_time > timeout:
+                record_mirror_failure("battle-timeout", mirror_floor, auto.screenshot, f"timeout={timeout}")
+            if infinite_battle is False and check_times(start_time, timeout=timeout, logs=False):
                 if lux_kind:
                     return preserve_result(lux_kind, LuxOutcome.UNKNOWN, "战斗超时")
                 from tasks.base.back_init_menu import back_init_menu
@@ -419,7 +424,12 @@ class Battle:
 
             # 战斗失败重启
             if not lux_kind and auto.find_element("battle/dead_all.png"):
-                dead_select = auto.find_element("battle/dead_all.png", find_type="image_with_multiple_targets")
+                dead_select = auto.find_element("battle/dead_all.png", find_type="image_with_multiple_targets") or []
+                if mirror_floor is not None:
+                    record_mirror_failure(
+                        "all-dead", mirror_floor, auto.screenshot,
+                        f"options={len(dead_select)} attempt={self.fail_times + 1}",
+                    )
                 if len(dead_select) == 3:
                     dead_select = sorted(dead_select, key=lambda y: y[1])
                     auto.mouse_click(dead_select[1][0] * 1.1, dead_select[1][1])
@@ -454,6 +464,8 @@ class Battle:
                     )
                     ocr_result = auto.find_language_text("阵亡", "dead", dead_bbox)
                     if ocr_result is not False:
+                        if mirror_floor is not None:
+                            record_mirror_failure("sinner-dead-withdraw", mirror_floor, auto.screenshot)
                         while True:
                             auto.mouse_to_blank()
                             if auto.take_screenshot() is None:
@@ -461,6 +473,8 @@ class Battle:
                             if auto.find_element("mirror/road_in_mir/legend_assets.png"):
                                 return False
                             if auto.click_element("battle/give_up_assets.png"):
+                                if mirror_floor is not None:
+                                    record_mirror_failure("give-up-click", mirror_floor, auto.screenshot)
                                 sleep(2)
                                 return False
                             if auto.click_element("battle/setting_assets.png"):
@@ -674,6 +688,8 @@ class Battle:
             if chance < 0:
                 if infinite_battle:
                     continue
+                if mirror_floor is not None:
+                    record_mirror_failure("battle-recognition-exhausted", mirror_floor, auto.screenshot)
                 break
 
         self.defense_all_time = False
