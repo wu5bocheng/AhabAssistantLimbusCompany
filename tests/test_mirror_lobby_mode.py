@@ -1,8 +1,8 @@
 import ast
-from pathlib import Path
 import re
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 source = Path(__file__).resolve().parents[1] / "tasks/mirror/mirror.py"
 tree = ast.parse(source.read_text())
