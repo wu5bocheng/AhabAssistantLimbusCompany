@@ -11,11 +11,8 @@ def test_roster_mismatch_never_clears_or_selects_portraits(monkeypatch):
         find_element=Mock(return_value=(1000, 100)), mouse_click=mouse_click,
     ))
     monkeypatch.setattr(lux_roster, "_selected_roster_slots", selected)
-    clean = Mock()
-    monkeypatch.setattr(lux_roster, "clean_team", clean)
 
     assert not lux_roster._apply_mirror_roster([1, 2], (2, 6), Mock(), 0.5)
-    clean.assert_not_called()
     mouse_click.assert_not_called()
 
 
@@ -31,10 +28,41 @@ def test_roster_additions_follow_requested_order(monkeypatch):
     monkeypatch.setattr(lux_roster, "_selected_roster_slots", Mock(side_effect=[
         {1}, set(), {3}, {3, 2},
     ]))
-    clean = Mock()
-    monkeypatch.setattr(lux_roster, "clean_team", clean)
     read = Mock(side_effect=[(0, 6), (1, 6), (2, 6)])
 
     assert lux_roster._apply_mirror_roster([3, 2], (1, 6), read, 0.5)
-    clean.assert_called_once()
-    assert [c.args for c in click.call_args_list] == [positions[2], positions[1]]
+    assert [c.args for c in click.call_args_list] == [positions[0], positions[2], positions[1]]
+
+
+def test_multiple_selected_portraits_are_deselected_before_reselection(monkeypatch):
+    positions = lux_roster._roster_grid((1000, 100), 0.5)
+    click = Mock(return_value=True)
+    monkeypatch.setattr(lux_roster, "auto", SimpleNamespace(
+        find_element=Mock(return_value=(1000, 100)), mouse_click=click,
+        mouse_to_blank=Mock(), take_screenshot=Mock(return_value=True),
+    ))
+    monkeypatch.setattr(lux_roster, "cfg", SimpleNamespace(mouse_action_interval=0))
+    monkeypatch.setattr(lux_roster, "sleep", Mock())
+    monkeypatch.setattr(lux_roster, "_selected_roster_slots", Mock(side_effect=[
+        {1, 3, 4, 6, 8}, {3, 4, 6, 8}, {4, 6, 8}, {6, 8}, {8}, set(), {3}, {3, 6},
+    ]))
+    read = Mock(side_effect=[(4, 12), (3, 12), (2, 12), (1, 12), (0, 12), (1, 12), (2, 12)])
+
+    assert lux_roster._apply_mirror_roster([3, 6], (5, 12), read, 0.5)
+    assert [c.args for c in click.call_args_list] == [positions[i - 1] for i in (1, 3, 4, 6, 8, 3, 6)]
+
+
+def test_unverified_deselection_never_adds_new_portraits(monkeypatch):
+    positions = lux_roster._roster_grid((1000, 100), 0.5)
+    click = Mock(return_value=True)
+    monkeypatch.setattr(lux_roster, "auto", SimpleNamespace(
+        find_element=Mock(return_value=(1000, 100)), mouse_click=click,
+        mouse_to_blank=Mock(), take_screenshot=Mock(return_value=True),
+    ))
+    monkeypatch.setattr(lux_roster, "cfg", SimpleNamespace(mouse_action_interval=0))
+    monkeypatch.setattr(lux_roster, "sleep", Mock())
+    monkeypatch.setattr(lux_roster, "_selected_roster_slots", Mock(return_value={1, 2}))
+    read = Mock(return_value=(2, 6))
+
+    assert not lux_roster._apply_mirror_roster([3], (2, 6), read, 0.5)
+    assert [c.args for c in click.call_args_list] == [positions[0], positions[0]]

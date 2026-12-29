@@ -8,7 +8,7 @@ from module.logger import log
 from module.lux_team import read_participant_count
 from tasks import all_sinners_name_zh
 
-from .team_formation import _roster_grid, clean_team, deal_with_spills
+from .team_formation import _roster_grid, deal_with_spills
 
 
 def _selected_roster_slots(positions, scale):
@@ -70,29 +70,42 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
     if previous is None or len(previous) != selected:
         log.warning("刷本编队：当前已选头像与人数不一致，取消开战")
         return False
-    if previous:
-        clean_team()
-    if not verify(set()):
-        log.warning("刷本编队：未验证清空出战名单，取消开战")
-        return False
 
-    # The game gives each newly selected portrait the next deployment number.
-    # Starting at zero and checking each addition verifies both membership and order.
-    expected = set()
-    for slot in desired:
-        following = expected | {slot}
+    def toggle(slot, expected, following):
         for attempt in range(2):
             if auto.mouse_click(*positions[slot - 1]) is False:
                 return False
             # Let the game receive the click before moving the cursor off the card.
             sleep(max(0.3, cfg.mouse_action_interval))
             if verify(following):
-                expected = following
-                break
+                return True
             if attempt == 0 and verify(expected):
                 continue  # It is safe to retry only when the roster did not change.
+            return False
+        return False
+
+    # Luxcavation's clear-all confirmation can obscure selected badges without
+    # clearing the count. Toggle verified selected portraits instead; this uses
+    # the same click/verification path as selecting and needs no modal handling.
+    expected = previous
+    for slot in sorted(previous):
+        following = expected - {slot}
+        if not toggle(slot, expected, following):
+            log.warning(f"刷本编队：未验证取消 {all_sinners_name_zh[slot - 1]}，取消开战")
+            return False
+        expected = following
+    if not previous and not verify(set()):
+        log.warning("刷本编队：未验证空出战名单，取消开战")
+        return False
+
+    # The game gives each newly selected portrait the next deployment number.
+    # Starting at zero and checking each addition verifies both membership and order.
+    for slot in desired:
+        following = expected | {slot}
+        if not toggle(slot, expected, following):
             log.warning(f"刷本编队：第 {len(following)} 位未验证为 {all_sinners_name_zh[slot - 1]}，取消开战")
             return False
+        expected = following
     names = " → ".join(all_sinners_name_zh[slot - 1] for slot in desired)
     log.info(f"刷本编队：已核对镜牢出战顺序 {names}（{len(desired)}/{limit}，配置 {len(roster)} 人）")
     return True
