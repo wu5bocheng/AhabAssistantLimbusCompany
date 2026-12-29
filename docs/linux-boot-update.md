@@ -20,11 +20,8 @@ Free Trial 2 上可以用 `journalctl -u aalc-lab-release.service -b` 查看本�
 
 镜牢退出、战败、识别耗尽与战斗超时会记录原因和楼层，触发画面保存在
 `logs/mirror-failures/`（最多保留最近 40 张）。战斗硬超时保持不变。
-云机个人配置可在任务停止、AALC 退出后，使用已有配置更新脚本仅应用
-「战斗直至全灭」和 Team 1 第五层商店（其他楼层、周加成与换体次数不变）：
+云机个人配置由 `deploy/limbus-remote/host/task-profile.json` 管理。修改其中的字段路径和值，推送 `linux`，通过 Linux checks 后自动进入 `deploy/linux`，下次云机开机、AALC 启动前应用。仅管理已接入启动更新服务的 `/opt/aalc-lab/source` 云机，其他 Linux/Windows 用户不受影响。
 
-```sh
-.venv/bin/python deploy/limbus-remote/host/libexec/aalc-apply-task-defaults.py config.yaml --mirror-retry
-```
+配置只更新清单中已存在且类型一致的标量字段（列表索引从 0 开始），不覆盖完整 `config.yaml`，不上传本机配置、账密、队伍历史或日常次数记录。当前补丁只包含「战斗直至全灭」和 Team 1 第五层商店。周加成、换体次数和其他楼层不变。
 
-更新配置后再启动 AALC，避免正在运行的应用覆盖配置。
+每个配置补丁内容只应用一次，成功后将 SHA-256 写入本机忽略文件 `config.yaml.managed-profile.sha256`。手动修改不被同一补丁重复覆盖；再次更改补丁内容后才会应用。路径/类型不匹配时不写配置且启动报告错误。开机时 GitHub 不可达仍按已下载并验证的版本运行。云机关机期间无需开机或调用 SSM，CI 不持有 AWS 凭据。

@@ -1,0 +1,17 @@
+[
+  {
+    "path": [
+      "fight_to_last_man"
+    ],
+    "value": true
+  },
+  {
+    "path": [
+      "teams",
+      "1",
+      "ignore_shop",
+      4
+    ],
+    "value": 0
+  }
+]

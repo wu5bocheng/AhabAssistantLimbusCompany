@@ -17,6 +17,27 @@ os.chdir(
 )
 
 
+# Managed EC2 only: apply the CI-promoted profile before any module imports cfg.
+# Client invocations must not alter the config of an already running app.
+if (
+    __name__ == "__main__"
+    and sys.platform == "linux"
+    and os.environ.get("INVOCATION_ID")
+    and os.getcwd() == "/opt/aalc-lab/source"
+    and os.path.isdir("/etc/aalc-lab-release")
+):
+    from pathlib import Path
+    from runpy import run_path
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as existing:
+        existing.settimeout(0.5)
+        app_running = existing.connect_ex(("127.0.0.1", 62333)) == 0
+    if not app_running:
+        run_path("deploy/limbus-remote/host/libexec/aalc-apply-task-defaults.py")["apply_managed_profile"](
+            Path("config.yaml"), Path("deploy/limbus-remote/host/task-profile.json")
+        )
+
+
 if IS_WINDOWS:
     # 解决 Windows DPI 缩放问题
     from ctypes import c_void_p, windll
