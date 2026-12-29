@@ -1,8 +1,8 @@
 import re
 from datetime import datetime
-from uuid import uuid4
 from time import sleep
 from typing import Callable
+from uuid import uuid4
 
 from module.automation import auto
 from module.config import cfg
