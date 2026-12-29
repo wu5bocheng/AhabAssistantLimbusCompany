@@ -101,7 +101,7 @@ def apply_managed_profile(path: Path, profile: Path) -> bool:
         for key in keys[:-1]:
             current = profile_child(current, key)
         previous = profile_child(current, keys[-1])
-        if type(previous) is not type(value):
+        if not isinstance(previous, type(value)) or (type(value) is int and isinstance(previous, bool)):
             raise ValueError(f"Managed profile type mismatch at {keys!r}")
         if previous != value:
             current[keys[-1]] = value
