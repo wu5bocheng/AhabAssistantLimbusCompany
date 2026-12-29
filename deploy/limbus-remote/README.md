@@ -77,6 +77,13 @@ and service roles.
 - Generated gzip payloads in committed SSM documents. The builder creates them
   from the tracked sources, eliminating divergent copies.
 
+Ubuntu security updates remain enabled. The managed guest installs a scoped
+`needrestart` override for AALC, its reporter/watchdog, Steam and the virtual
+display: install updates normally, defer automatic restart of these game-only
+services to the next normal boot. Manual restarts and ordinary service restart
+policies are unchanged. This prevents unattended library updates from
+interrupting a long Mirror Dungeon run.
+
 The guest does not patch the AALC Git checkout. Weekly hard-mode/reward and
 mirror-lobby behavior belongs in the tested Linux release. The farm mode
 requires the integrated weekly policy and sets the existing Team 1 preset.
