@@ -9,7 +9,7 @@ from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 
-from .retry import retry
+from .retry import dismiss_level_cap_popup, retry
 from .task_hooks import get_task_hooks
 
 _MAX = "enkephalin/all_in_assets.png"
@@ -192,6 +192,10 @@ def make_enkephalin_module(
             return False
         # 自动截图
         if auto.take_screenshot() is None:
+            continue
+        # The level-cap announcement can appear after back_init_menu has
+        # accepted the home screen; its background icons remain matchable.
+        if dismiss_level_cap_popup():
             continue
         auto.mouse_to_blank()
         if auto.find_element("base/update_close_assets.png", model="clam") and auto.find_element(

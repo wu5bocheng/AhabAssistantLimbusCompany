@@ -98,6 +98,7 @@ def test_daily_limit_does_not_buy_the_next_tier(game):
 
 def test_module_workflow_stops_if_max_has_no_confirm(monkeypatch):
     clicked = []
+    monkeypatch.setattr(exchange, "dismiss_level_cap_popup", lambda: False)
 
     def click(asset, **kwargs):
         assert kwargs["offset"] is False
@@ -123,6 +124,7 @@ def test_module_workflow_stops_if_max_has_no_confirm(monkeypatch):
 
 def test_insufficient_energy_closes_the_panel_without_confirm(monkeypatch):
     click = Mock(return_value=True)
+    monkeypatch.setattr(exchange, "dismiss_level_cap_popup", lambda: False)
     monkeypatch.setattr(exchange, "auto", SimpleNamespace(
         take_screenshot=lambda: object(),
         get_restore_time=lambda: None,
@@ -134,3 +136,40 @@ def test_insufficient_energy_closes_the_panel_without_confirm(monkeypatch):
     monkeypatch.setattr(exchange, "_module_has_insufficient_energy", lambda: True)
     assert exchange.make_enkephalin_module() is True
     click.assert_called_once_with(exchange._CANCEL, offset=False)
+
+
+
+def test_level_cap_popup_is_dismissed_before_clicking_home_exchange(monkeypatch):
+    events = []
+    state = SimpleNamespace(popup=True, panel=False)
+
+    def dismiss():
+        if not state.popup:
+            return False
+        state.popup = False
+        events.append("dismiss level cap")
+        return True
+
+    def find(asset, **kwargs):
+        return state.panel and asset in (exchange._USE_LUNACY, exchange._MAX)
+
+    def click(asset, **kwargs):
+        assert not state.popup
+        events.append(asset)
+        if asset == "home/enkephalin_box_assets.png":
+            state.panel = True
+        return True
+
+    monkeypatch.setattr(exchange, "dismiss_level_cap_popup", dismiss)
+    monkeypatch.setattr(exchange, "auto", SimpleNamespace(
+        take_screenshot=lambda: object(),
+        get_restore_time=lambda: None,
+        mouse_to_blank=lambda: None,
+        find_element=find,
+        click_element=click,
+    ))
+    monkeypatch.setattr(exchange, "cfg", SimpleNamespace(skip_enkephalin=False))
+    monkeypatch.setattr(exchange, "_module_has_insufficient_energy", lambda: True)
+    monkeypatch.setattr(exchange, "sleep", lambda _: None)
+    assert exchange.make_enkephalin_module() is True
+    assert events == ["dismiss level cap", "home/enkephalin_box_assets.png", exchange._CANCEL]
