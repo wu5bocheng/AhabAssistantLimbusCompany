@@ -228,18 +228,24 @@ def dismiss_level_cap_popup():
     texts = auto.get_text_from_screenshot(
         (round(.20 * w), round(.25 * h), round(.80 * w), round(.55 * h))
     )
-    title = re.sub(r"[^a-z]", "", " ".join(texts or []).lower())
+    raw_title = " ".join(texts or [])
+    title = re.sub(r"[^a-z]", "", raw_title.lower())
     if not re.search(r"identitymaxl[vu]expanded", title):
         return False
     if position is None:
         # The redesigned dialog has a gold check on a dark button, so the
-        # original black-check template does not match. Require the verified
-        # title AND a Confirm label inside this dialog's button area.
+        # original black-check template does not match. Prefer OCR in the
+        # dialog button area; a verified level increase and exact dialog
+        # title permit its fixed Confirm position when OCR misses the label.
         crop = (round(.35 * w), round(.70 * h), round(.65 * w), round(.80 * h))
         label = auto.find_text_element("Confirm", my_crop=crop)
-        if not label:
-            return True  # The known modal still blocks the underlying home page.
-        position = (round(crop[0] + label[0]), round(crop[1] + label[1]))
+        if label:
+            position = (round(crop[0] + label[0]), round(crop[1] + label[1]))
+        else:
+            level_change = re.search(r"\b(\d{2})\D{0,6}(\d{2})\b", raw_title)
+            if not level_change or int(level_change[2]) <= int(level_change[1]):
+                return True  # Keep the underlying home page blocked.
+            position = (round(.50 * w), round(.75 * h))
     log.info("检测到人格等级上限更新弹窗，确认后继续")
     auto.mouse_click(*position)
     sleep(.5)

@@ -79,3 +79,17 @@ def test_level_cap_does_not_click_home_when_confirm_label_is_missing(monkeypatch
     ))
     assert retry.dismiss_level_cap_popup() is True
     click.assert_not_called()
+
+
+def test_level_cap_recorded_ocr_typo_uses_fixed_confirm(monkeypatch):
+    click = Mock()
+    monkeypatch.setattr(retry, "auto", SimpleNamespace(
+        screenshot=SimpleNamespace(size=(1280, 720)),
+        find_element=Mock(side_effect=[None, (315, 641)]),
+        get_text_from_screenshot=Mock(return_value=["60-65", "Identity max Lu.Expanded"]),
+        find_text_element=Mock(return_value=False),  # RapidOCR returned Contirm.
+        mouse_click=click,
+    ))
+    monkeypatch.setattr(retry, "sleep", lambda _: None)
+    assert retry.dismiss_level_cap_popup() is True
+    click.assert_called_once_with(640, 540)
