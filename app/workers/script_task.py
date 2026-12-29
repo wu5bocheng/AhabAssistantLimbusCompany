@@ -52,11 +52,6 @@ def _on_task_completed(run_time: str) -> None:
     )
 
 
-def _on_enkephalin_stall(message: str) -> None:
-    mediator.link_start.emit()
-    mediator.warning.emit(message)
-
-
 def create_ui_task_hooks() -> TaskHooks:
     """构建将无头任务事件转发至主窗口与系统通知的回调集合。"""
     return TaskHooks(
@@ -64,7 +59,6 @@ def create_ui_task_hooks() -> TaskHooks:
         on_mirror_progress=_on_mirror_progress,
         on_mirror_finished=_on_mirror_finished,
         on_task_completed=_on_task_completed,
-        on_enkephalin_stall=_on_enkephalin_stall,
     )
 
 
@@ -142,3 +136,4 @@ class my_script_task(QThread):
                 self.msleep(800)  # 覆盖 WinRT toast 异步归还焦点（延迟约 600ms），再释放防息屏
                 apply_power_keep_awake(False)
             auto.clear_img_cache()
+

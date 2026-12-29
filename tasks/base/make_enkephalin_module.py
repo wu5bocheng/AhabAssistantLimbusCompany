@@ -1,4 +1,6 @@
 import re
+from datetime import datetime
+from uuid import uuid4
 from time import sleep
 from typing import Callable
 
@@ -156,7 +158,6 @@ def make_enkephalin_module(
 
     start_time = time.time()
     last_log_time = None
-    first_popup_warning = True
     use_lunacy_threshold = 0.8
     all_in_threshold = 0.8
     popup_marker_threshold = 0.7
@@ -173,14 +174,21 @@ def make_enkephalin_module(
                 log.warning(msg)
                 last_log_time = now_time
         if now_time - start_time > 60:
-            if first_popup_warning and (last_log_time is None or now_time - last_log_time > 5):
-                # only do it once
-                first_popup_warning = False
-                log.warning(f"已尝试{task_name}超过1分钟，脚本将停止运行，请先检查语言配置，或检查电脑配置是否支持")
-                message = f"脚本卡死在{task_name}，请检查语言配置，或检查电脑配置是否支持"
-                stall_callback = on_stall or get_task_hooks().on_enkephalin_stall
-                if stall_callback is not None:
-                    stall_callback(message)
+            message = f"{task_name}超过1分钟未完成，返回失败"
+            log.warning(message)
+            try:
+                frame = auto.take_screenshot(gray=False)
+                if frame is not None:
+                    directory = cfg.config_path.with_name("exchange-evidence")
+                    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    path = directory / f"{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}.png"
+                    frame.save(path, format="PNG")
+                    log.warning(f"兑换失败截图已保存：{path.resolve()}")
+            except Exception:
+                log.warning("无法保存兑换画面", exc_info=True)
+            stall_callback = on_stall or get_task_hooks().on_enkephalin_stall
+            if stall_callback is not None:
+                stall_callback(message)
             return False
         # 自动截图
         if auto.take_screenshot() is None:
@@ -309,3 +317,4 @@ def lunacy_to_enkephalin(times=0):
             return False
     sleep(0.5)
     return make_enkephalin_module(skip=False)
+

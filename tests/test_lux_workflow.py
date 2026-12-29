@@ -43,3 +43,21 @@ def test_standalone_lux_stops_on_unverified_result(monkeypatch):
     with pytest.raises(cannotOperateGameError):
         workflow.run_lux_only("EXP", 3)
     run.assert_called_once_with("EXP", 1, 3)
+
+
+
+def test_daily_exchange_failure_recovers_home(monkeypatch):
+    home = Mock(return_value=True)
+    monkeypatch.setattr(workflow, "back_init_menu", home)
+    monkeypatch.setattr(workflow, "make_enkephalin_module", Mock(return_value=False))
+    workflow._prepare_daily_lux_home()
+    assert home.call_count == 2
+    home.assert_called_with(allow_restart=False)
+
+
+def test_daily_exchange_failure_does_not_enter_battle_from_unknown_page(monkeypatch):
+    home = Mock(side_effect=[True, False])
+    monkeypatch.setattr(workflow, "back_init_menu", home)
+    monkeypatch.setattr(workflow, "make_enkephalin_module", Mock(return_value=False))
+    with pytest.raises(cannotOperateGameError):
+        workflow._prepare_daily_lux_home()

@@ -104,6 +104,15 @@ def daily_lux_ledger():
     return DailyLuxLedger(cfg.config_path.with_name("daily_lux.sqlite3"))
 
 
+def _prepare_daily_lux_home():
+    if not back_init_menu():
+        raise cannotOperateGameError("未能返回主界面")
+    if make_enkephalin_module() is False:
+        log.warning("体力换饼未完成，返回主界面后继续刷本")
+        if not back_init_menu(allow_restart=False):
+            raise cannotOperateGameError("体力换饼未完成，无法返回主界面")
+
+
 def Daily_task_wrapper(get_reward=None, *, ledger=None):
     def wrapper():
         active_ledger = ledger if ledger is not None else daily_lux_ledger()
@@ -111,8 +120,7 @@ def Daily_task_wrapper(get_reward=None, *, ledger=None):
         # The legacy parameter remains compatible for other callers.
         if get_reward in ("EXP", "thread"):
             active_ledger.reconcile_existing(get_reward)
-        back_init_menu()
-        make_enkephalin_module()
+        _prepare_daily_lux_home()
         for kind, target in (("EXP", cfg.set_EXP_count), ("thread", cfg.set_thread_count)):
             label = LUX_LABELS[kind]
             for _ in range(target):
@@ -123,9 +131,9 @@ def Daily_task_wrapper(get_reward=None, *, ledger=None):
                 result = run_lux_once(kind, used + 1, target, ledger=active_ledger)
                 if result.outcome is not LuxOutcome.VICTORY:
                     raise cannotOperateGameError(f"{label}未确认胜利，保留现场和已预约次数")
-                back_init_menu()
-                make_enkephalin_module()
+                _prepare_daily_lux_home()
             won, defeated, unverified = active_ledger.tally(kind)
             log.info(f"每日{label}：确认胜利 {won}/{target}，失败 {defeated}，未核实 {unverified}（不自动重复）")
 
     return wrapper
+
