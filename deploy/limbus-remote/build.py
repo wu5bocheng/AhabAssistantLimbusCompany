@@ -34,7 +34,7 @@ def compact_guest(guest):
     return document
 
 
-def build(output, controller_arn=None):
+def build(output, controller_arn=None, host_config=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     guest = json.loads((ROOT / "ssm/automation-guest.template.json").read_text())
@@ -44,7 +44,17 @@ def build(output, controller_arn=None):
             raise ValueError("Invalid embedded source")
         return base64.b64encode(gzip.compress(source.read_bytes(), mtime=0)).decode("ascii")
     script = guest["mainSteps"][0]["inputs"]["runCommand"][0]
-    guest["mainSteps"][0]["inputs"]["runCommand"][0] = GZIP.sub(embed, script)
+    settings = json.loads(Path(host_config).read_text()) if host_config else {}
+    allowed = json.loads((ROOT / "host/config.example.json").read_text())
+    if not isinstance(settings, dict) or any(
+        key not in allowed or not isinstance(value, str) or len(value) > 512
+        for key, value in settings.items()
+    ):
+        raise ValueError("Host config must contain only documented non-secret string settings")
+    encoded = base64.b64encode(json.dumps(settings).encode()).decode("ascii")
+    guest["mainSteps"][0]["inputs"]["runCommand"][0] = GZIP.sub(
+        embed, script.replace("@@HOST_CONFIG_B64@@", encoded)
+    )
     if "@@GZIP:" in guest["mainSteps"][0]["inputs"]["runCommand"][0]:
         raise ValueError("Unresolved source marker")
     (output / "automation-guest.json").write_text(json.dumps(guest, indent=2) + "\n")
@@ -67,5 +77,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--output", required=True)
     ap.add_argument("--controller-arn")
+    ap.add_argument("--host-config", help="Optional non-secret JSON settings for legacy-host migration")
     args = ap.parse_args()
-    build(args.output, args.controller_arn)
+    build(args.output, args.controller_arn, args.host_config)

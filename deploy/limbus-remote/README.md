@@ -44,9 +44,11 @@ or Tailscale address are checked in.
 
 Copy `host/config.example.json` to `/etc/limbus-remote/config.json`, fill in the
 non-secret values, and make it root-owned, not group/world-writable (0644).
-All host settings can also be supplied by environment. Install
-`host/limbus_config.py` next to the reporter and host control script in
-`/opt/aalc-discord-progress`. The same config is readable by the systemd
+All host settings can also be supplied by environment. For restored legacy hosts,
+pass `--host-config /path/to/non-secret-config.json` to the builder. The managed
+guest installs the canonical settings helper and fills missing settings atomically
+without overwriting existing values; conflicting host identities fail closed.
+The optional settings file is deployment input, not checked into the repository. The same config is readable by the systemd
 reporter and SSM guest command. The reporter fails closed on wrong host identity
 or invalid/overlapping channel destinations. Keep the bot token in SecureString;
 do not put tokens or webhook URLs in the config.
