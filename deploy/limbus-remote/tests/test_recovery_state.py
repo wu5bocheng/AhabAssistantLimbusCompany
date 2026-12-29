@@ -1,3 +1,4 @@
+import importlib
 import json
 import sys
 import tempfile
@@ -7,9 +8,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
-import farm_watchdog as wd  # noqa: E402
-import host_control as host  # noqa: E402
-import report_progress as rp  # noqa: E402
+wd = importlib.import_module("farm_watchdog")
+host = importlib.import_module("host_control")
+rp = importlib.import_module("report_progress")
 
 
 class RecoveryStateTest(unittest.TestCase):
