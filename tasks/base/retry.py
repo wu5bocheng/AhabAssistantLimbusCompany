@@ -216,9 +216,13 @@ def check_times(start_time, timeout=None, logs=True):
 
 
 def dismiss_level_cap_popup():
-    """Only confirm the optional identity level-cap announcement."""
+    """Handle only the identity level-cap announcement, including its new button skin."""
+    if auto.screenshot is None:
+        return False
     position = auto.find_element("base/leave_up_confirm_assets.png", model="clam")
-    if position is None or auto.screenshot is None:
+    if position is None and not auto.find_element(
+        "home/enkephalin_box_assets.png", model="clam", threshold=0.75
+    ):
         return False
     w, h = auto.screenshot.size
     texts = auto.get_text_from_screenshot(
@@ -227,6 +231,15 @@ def dismiss_level_cap_popup():
     title = re.sub(r"[^a-z]", "", " ".join(texts or []).lower())
     if not re.search(r"identitymaxl[vu]expanded", title):
         return False
+    if position is None:
+        # The redesigned dialog has a gold check on a dark button, so the
+        # original black-check template does not match. Require the verified
+        # title AND a Confirm label inside this dialog's button area.
+        crop = (round(.35 * w), round(.70 * h), round(.65 * w), round(.80 * h))
+        label = auto.find_text_element("Confirm", my_crop=crop)
+        if not label:
+            return True  # The known modal still blocks the underlying home page.
+        position = (round(crop[0] + label[0]), round(crop[1] + label[1]))
     log.info("检测到人格等级上限更新弹窗，确认后继续")
     auto.mouse_click(*position)
     sleep(.5)
@@ -306,3 +319,4 @@ def restart_game():
             raise cannotOperateGameError("Limbus 已重启，但未能确认主界面；请检查游戏窗口后重试")
     else:
         back_init_menu()
+
