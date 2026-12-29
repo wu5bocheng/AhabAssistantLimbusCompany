@@ -34,21 +34,43 @@ ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE = (
 
 
 # 清队
-def clean_team():
+def clean_team(*, anchor=None):
+    """Click a stable clear-all confirmation; the caller must verify the roster."""
     scale = cfg.set_win_size / 1440
-    while True:
-        # 自动截图
+    confirm_asset = "teams/clear_selection_confirm_assets.png"
+    previous = None
+    if anchor is None:
         if auto.take_screenshot() is None:
-            continue
-        if auto.click_element("teams/clear_selection_confirm_assets.png"):
-            break
-        if (identify_position := auto.find_element("teams/identify_assets.png")) and auto.mouse_action_with_pos(
-            [identify_position[0], identify_position[1] + 600 * scale]
+            return False
+        previous = auto.find_element(confirm_asset, model="normal")
+        if not previous:
+            anchor = auto.find_element("teams/identify_assets.png")
+    if not previous:
+        if not anchor or not auto.mouse_action_with_pos(
+            (anchor[0], anchor[1] + 600 * scale), offset=False
         ):
-            sleep(0.5)
-            auto.take_screenshot()
-            if auto.find_element("teams/clear_selection_confirm_assets.png") is None:
-                break
+            return False
+
+    # The confirmation position can shift as the dialog opens. At 720p the tick is only ~36x24 px;
+    # the default search's +/-30px margin can clip it mid-animation.
+    # Require two fresh, position-stable matches and click their exact center.
+    for _ in range(6):
+        sleep(0.3)
+        if auto.take_screenshot() is None:
+            previous = None
+            continue
+        confirm = auto.find_element(confirm_asset, model="normal")
+        if confirm and previous and max(
+            abs(confirm[0] - previous[0]), abs(confirm[1] - previous[1])
+        ) <= max(2, 8 * scale):
+            if not auto.mouse_action_with_pos(confirm, offset=False):
+                return False
+            # Do not move the mouse or inspect the roster before the click settles.
+            sleep(max(0.3, cfg.mouse_action_interval))
+            return True
+        previous = confirm
+    log.warning("未找到稳定的清队确认按钮")
+    return False
 
 
 @begin_and_finish_time_log(task_name="罪人编队")

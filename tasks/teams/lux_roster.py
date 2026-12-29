@@ -8,7 +8,7 @@ from module.logger import log
 from module.lux_team import read_participant_count
 from tasks import all_sinners_name_zh
 
-from .team_formation import _roster_grid, deal_with_spills
+from .team_formation import _roster_grid, clean_team, deal_with_spills
 
 
 def _selected_roster_slots(positions, scale):
@@ -42,7 +42,7 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
         return False
     positions = _roster_grid(anchor, scale)
 
-    def verify(expected):
+    def verify(expected, *, require_count=False):
         # Hovering a portrait can cover its selected badge with a tooltip.
         auto.mouse_to_blank()
         empty_frames = 0
@@ -57,7 +57,7 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
                 return True
             # An empty roster dims the zero. Accept missing OCR only when all
             # three fresh team frames show no selected badges or conflicting count.
-            if not expected and observed is None and slots == expected and auto.find_element(
+            if not require_count and not expected and observed is None and slots == expected and auto.find_element(
                 "teams/identify_assets.png", model="clam"
             ):
                 empty_frames += 1
@@ -84,11 +84,26 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
             return False
         return False
 
-    # Luxcavation's clear-all confirmation can obscure selected badges without
-    # clearing the count. Toggle verified selected portraits instead; this uses
-    # the same click/verification path as selecting and needs no modal handling.
     expected = previous
-    for slot in sorted(previous):
+    if previous:
+        confirmed = clean_team(anchor=anchor)
+        # A missing confirm template or a dispatched click is not evidence of
+        # clearing. While the modal is open, badges can be hidden. Require the
+        # explicit zero count before accepting the bulk clear.
+        if verify(set(), require_count=True) and not auto.find_element(
+            "teams/clear_selection_confirm_assets.png", model="normal"
+        ):
+            expected = set()
+            log.info("刷本编队：已核对批量清空")
+        elif verify(previous) and not auto.find_element(
+            "teams/clear_selection_confirm_assets.png", model="normal"
+        ):
+            log.warning(f"刷本编队：批量清空未生效（确认点击={confirmed}），逐个取消原出战角色")
+        else:
+            log.warning(f"刷本编队：批量清空后无法验证原名单（确认点击={confirmed}），取消开战")
+            return False
+    # The fallback is safe only after confirming the original roster is intact.
+    for slot in sorted(expected):
         following = expected - {slot}
         if not toggle(slot, expected, following):
             log.warning(f"刷本编队：未验证取消 {all_sinners_name_zh[slot - 1]}，取消开战")
