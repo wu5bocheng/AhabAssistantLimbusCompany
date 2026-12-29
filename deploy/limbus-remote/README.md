@@ -83,6 +83,9 @@ display: install updates normally, defer automatic restart of these game-only
 services to the next normal boot. Manual restarts and ordinary service restart
 policies are unchanged. This prevents unattended library updates from
 interrupting a long Mirror Dungeon run.
+The root watchdog retains `CAP_SETUID` solely to execute profile, screenshot and
+game-stop helpers as the less-privileged desktop user; existing systemd
+sandbox settings remain intact.
 
 The guest does not patch the AALC Git checkout. Weekly hard-mode/reward and
 mirror-lobby behavior belongs in the tested Linux release. The farm mode
