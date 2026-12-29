@@ -149,3 +149,23 @@ def test_visible_confirm_prevents_individual_fallback(monkeypatch):
     monkeypatch.setattr(lux_roster, "_selected_roster_slots", Mock(return_value={1, 4, 6}))
     assert not lux_roster._apply_mirror_roster([3], (3, 6), Mock(return_value=(3, 6)), 0.5)
     click.assert_not_called()
+
+
+
+def test_selected_portrait_and_participant_counter_can_settle_on_different_frames(monkeypatch):
+    positions = lux_roster._roster_grid((1000, 100), 0.5)
+    click = Mock(return_value=True)
+    monkeypatch.setattr(lux_roster, "auto", SimpleNamespace(
+        find_element=Mock(side_effect=lambda asset, **_: (1000, 100) if asset == "teams/identify_assets.png" else None),
+        mouse_click=click, mouse_to_blank=Mock(), take_screenshot=Mock(return_value=True),
+    ))
+    monkeypatch.setattr(lux_roster, "cfg", SimpleNamespace(mouse_action_interval=0))
+    monkeypatch.setattr(lux_roster, "sleep", Mock())
+    monkeypatch.setattr(lux_roster, "_selected_roster_slots", Mock(side_effect=[
+        set(), set(), set(), {8}, {8}, {8},
+    ]))
+    # Exactly the observed failure: the first frame sees count 1 with the
+    # badge not yet visible, then the badge appears while OCR misses the 1.
+    read = Mock(side_effect=[(0, 6), (1, 6), None, None, (1, 6)])
+    assert lux_roster._apply_mirror_roster([8], (0, 6), read, 0.5)
+    click.assert_called_once_with(*positions[7])

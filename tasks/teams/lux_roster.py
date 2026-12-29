@@ -42,11 +42,11 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
         return False
     positions = _roster_grid(anchor, scale)
 
-    def verify(expected, *, require_count=False):
+    def verify(expected, *, require_count=False, frames=3):
         # Hovering a portrait can cover its selected badge with a tooltip.
         auto.mouse_to_blank()
         empty_frames = 0
-        for _ in range(3):
+        for _ in range(frames):
             frame = auto.take_screenshot()
             if frame is None:
                 empty_frames = 0
@@ -64,7 +64,7 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
             else:
                 empty_frames = 0
             log.debug(f"刷本编队校验：预期 {sorted(expected)}，人数 {observed}，选中 {slots}")
-        return empty_frames == 3
+        return empty_frames == frames
 
     previous = _selected_roster_slots(positions, scale)
     if previous is None or len(previous) != selected:
@@ -77,7 +77,9 @@ def _apply_mirror_roster(roster, counts, read_counts, scale):
                 return False
             # Let the game receive the click before moving the cursor off the card.
             sleep(max(0.3, cfg.mouse_action_interval))
-            if verify(following):
+            # The portrait badge and participant OCR can settle on different
+            # frames. Wait for both before considering a second toggle.
+            if verify(following, frames=5):
                 return True
             if attempt == 0 and verify(expected):
                 continue  # It is safe to retry only when the roster did not change.
@@ -178,3 +180,4 @@ def prepare_lux_roster(start_button, *, roster=None):
         log.warning("刷本编队：缩编后未验证达到关卡上限，取消开战")
         return False
     return selected > 0
+
