@@ -11,7 +11,7 @@ from module.decorator.decorator import begin_and_finish_time_log
 from module.game_and_screen import game_process, screen
 from module.logger import log
 from module.lux_run import MAX_LUX_RUNS
-from module.mirror_resume import MAX_MIRROR_ROUNDS, safe_mirror_profile
+from module.mirror_resume import MAX_MIRROR_ROUNDS, safe_resume_profile
 from module.my_error.my_error import cannotOperateGameError
 from module.platform_compat import IS_LINUX, IS_WINDOWS
 from module.system_actions import (
@@ -289,7 +289,7 @@ def script_task(
 ) -> None | int:
     active_hooks = hooks or get_task_hooks()
     if mirror_limit is not None and (
-        type(mirror_limit) is not int or not 1 <= mirror_limit <= MAX_MIRROR_ROUNDS or not safe_mirror_profile(cfg)
+        type(mirror_limit) is not int or not 1 <= mirror_limit <= MAX_MIRROR_ROUNDS or not safe_resume_profile(cfg)
     ):
         raise cannotOperateGameError("镜牢恢复启动已拒绝：局数或当前任务配置无效")
     if lux_request is not None and (
@@ -297,7 +297,7 @@ def script_task(
         or type(lux_request[1]) is not int or not 1 <= lux_request[1] <= MAX_LUX_RUNS
     ):
         raise cannotOperateGameError("单独刷本请求无效")
-    if lux_request is None and safe_mirror_profile(cfg):
+    if lux_request is None and safe_resume_profile(cfg):
         log.info(f"AALC_MIRROR_BUDGET_V1 0 {mirror_budget(mirror_limit)}")
     start_time = time()
     # 获取（启动）游戏对游戏窗口进行设置

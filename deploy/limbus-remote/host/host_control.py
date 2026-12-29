@@ -61,7 +61,14 @@ def unit_state(unit):
 
 def checked_run():
     try:
-        value = json.loads(STATE.read_text())["run"]
+        data = json.loads(STATE.read_text())
+        if data.get("boot") != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
+            return None
+        value = data["run"]
+        if value is None and isinstance(failure := data.get("farm_failure"), dict):
+            value = failure.get("run")
+            if isinstance(value, dict):
+                value = {**value, "interrupted": True}
         return value if isinstance(value, dict) and isinstance(value.get("start"), int) else None
     except (OSError, KeyError, TypeError, ValueError):
         return None
@@ -112,13 +119,16 @@ def aalc_app_open():
 
 def aalc_status():
     opened = aalc_app_open()
-    flow = "running" if opened else "stopped"
+    flow = "idle" if opened else "stopped"
     run = checked_run()
     progress = None
-    if opened and run:
-        if run.get("paused"):
+    if run:
+        if not opened or run.get("interrupted"):
+            flow = "needs-attention"
+        elif run.get("paused"):
             flow = "paused"
         else:
+            flow = "running"
             try:
                 silent = time.time() - LOG.stat().st_mtime >= SILENCE
             except OSError:

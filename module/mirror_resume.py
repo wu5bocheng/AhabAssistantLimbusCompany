@@ -16,8 +16,15 @@ def parse_mirror_resume(args: list[str]) -> int:
     return count
 
 
-def safe_mirror_profile(cfg) -> bool:
+def safe_resume_profile(cfg) -> bool:
+    """A bounded resume suppresses module synthesis and reward/refresh work itself."""
     return (
-        cfg.mirror is True and cfg.simulator is False and cfg.skip_enkephalin is True
+        cfg.mirror is True and cfg.simulator is False
+        and type(cfg.skip_enkephalin) is bool
         and cfg.daily_task is False and cfg.get_reward is False and cfg.buy_enkephalin is False
     )
+
+
+def safe_mirror_profile(cfg) -> bool:
+    """The stricter external speed preset still requires skipping synthesis."""
+    return safe_resume_profile(cfg) and cfg.skip_enkephalin is True

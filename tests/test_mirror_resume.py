@@ -38,3 +38,16 @@ def test_resume_uses_budget_without_changing_profile_and_checkpoints_before_clea
     make_module.assert_not_called()
     assert events.index("AALC_MIRROR_BUDGET_V1 1 2") < events.index("menu")
     assert "AALC_MIRROR_BUDGET_V1 3 0" in events
+
+
+def test_bounded_resume_accepts_mirror_only_without_relaxing_speed_preset():
+    from module.mirror_resume import safe_mirror_profile, safe_resume_profile
+    profile = SimpleNamespace(mirror=True, simulator=False, skip_enkephalin=False,
+                              daily_task=False, get_reward=False, buy_enkephalin=False)
+    assert safe_resume_profile(profile)
+    assert not safe_mirror_profile(profile)
+    profile.skip_enkephalin = True
+    assert safe_resume_profile(profile)
+    assert safe_mirror_profile(profile)
+    profile.buy_enkephalin = True
+    assert not safe_resume_profile(profile)

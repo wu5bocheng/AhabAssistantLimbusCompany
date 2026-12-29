@@ -103,3 +103,29 @@ The reporter and watchdog route normal results and exceptions to the same privat
 ### Daily Luxcavation budget
 
 The Linux daily preset requests one EXP and three thread battles per Korean server day (06:00 KST reset). AALC stores confirmed and reserved attempts in `daily_lux.sqlite3` next to config.yaml. The file must remain on persistent storage and is intentionally excluded from Git. Each battle reserves a slot before entering and confirms on a normal settlement for its known reserved stage or a recognized matching reward. Confirmed quota indicates settlement, not a guarantee of every reward item. Interrupted/unknown attempts remain reserved that day; never delete the ledger to retry automatically. Daily runs execute single battles, not continuous batches. Manually completed battles outside AALC cannot be inferred retroactively. The ledger is per config directory; use a separate profile directory for each game account. The AWS guest refuses to enable the preset on an older app without the budget implementation.
+
+### Farm interruption and image resources
+
+The managed launch/prepare installs the fixed canonical host runtime
+(reporter, status helper, manual farm helper and watchdog) atomically from the
+SSM artifact, restarting only changed monitoring services at boot. Probe is
+read-only. A same-boot AALC reinitialization during a non-paused farm retains
+the last valid remaining-round checkpoint. The bounded recovery command permits
+either value of the synthesis toggle, but does not synthesize modules, spend
+Lunacy on refreshes, claim daily rewards, or run daily tasks. The external
+speed preset still requires synthesis disabled. An explicit user stop or
+completion cancels recovery. A temporarily unavailable reporter is retried
+within the existing recovery timeout. An open, idle AALC is not a running task.
+
+Before a watchdog recovery/stop, the host captures a bounded incident report
+in its existing CloudWatch-monitored service log and keeps up to six private
+game-window screenshots and JSON reports under
+`/var/lib/aalc-farm-watchdog/diagnostics`. Persistent systemd logs are limited
+to 64 MiB / three days. The independent cloud workflow preserves the one-hour
+daily deadline and has a 12-hour farm ceiling, stopping only the specific boot
+owned by that workflow. Power-only/manual desktop launches are exempt.
+
+Keep recognition images in the tested Git checkout. Merge upstream changes
+with the Linux branch instead of applying an older release manifest that
+deletes unmatched local templates. The existing resource sync development
+version guard is intentional.

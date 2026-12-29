@@ -227,13 +227,15 @@ with open(sys.argv[1], encoding="utf-8") as cfg:
 assert profile.get("mirror") is True
 assert profile.get("simulator", False) is False
 assert all(profile.get(x) is False for x in ("daily_task", "get_reward", "buy_enkephalin"))
-assert profile.get("skip_enkephalin") is False
+assert type(profile.get("skip_enkephalin")) is bool
 """
 
 STOP_GAME = """
 import importlib.util
 import sys
 import logging
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).resolve().parents[2]))
 s = importlib.util.spec_from_file_location("proton_session", sys.argv[1])
 m = importlib.util.module_from_spec(s)
 s.loader.exec_module(m)
@@ -381,7 +383,7 @@ class Watchdog:
     def eligible(self, run):
         return (
             self.recover and not self.recovery_used and self.resume_request(run) is not None
-            and unit_active(APP) and owns_ipc()
+            and (not unit_active(APP) or owns_ipc())
             and app_python(CHECK_PROFILE, ROOT / "config.yaml")
         )
 
@@ -416,14 +418,15 @@ class Watchdog:
         while time.monotonic() < end:
             current = self.snapshot()
             report_readiness(current is not UNKNOWN)
-            if current is UNKNOWN:
+            if recent_user_stop(started, self.reporter.parse):
                 return "interrupted", started, accepted
+            if current is UNKNOWN:
+                time.sleep(5)
+                continue
             if current and (current.paused or current.id != old.id and (
                 not sent or not int(sent) <= current.start <= int(sent) + 25
                 or accepted is not None and current.id != accepted
             )):
-                return "interrupted", started, accepted
-            if recent_user_stop(started, self.reporter.parse):
                 return "interrupted", started, accepted
             if current and current.id != old.id:
                 if expected_limit is not None and current.resume_limit != expected_limit:
@@ -484,6 +487,11 @@ class Watchdog:
         def still_active():
             return self.still_stalled(run, stall, started)
 
+        try:
+            from diagnostics import capture_incident
+            capture_incident(run.id, run.floor, run.count, stall.signals)
+        except Exception as exc:
+            print(f"Incident diagnostic failed: {type(exc).__name__}", flush=True)
         if not self.eligible(run):
             if self.shutdown(reason + "\n未满足安全重跑条件，将停止 EC2 实例。", still_active):
                 self.acted = key

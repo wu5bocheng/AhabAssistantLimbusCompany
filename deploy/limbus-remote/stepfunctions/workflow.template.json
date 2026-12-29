@@ -17,8 +17,67 @@
       "Choices": [
         {
           "BooleanEquals": true,
-          "Next": "Timed",
+          "Next": "StartHost",
           "Variable": "$.job.armed"
+        }
+      ],
+      "Default": "Skipped",
+      "Type": "Choice"
+    },
+    "BindBoot": {
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "UnboundBoot",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "BootBound",
+      "Parameters": {
+        "action": "bind",
+        "job.$": "$.job",
+        "start.$": "$.start"
+      },
+      "Resource": "@@CONTROLLER_ARN@@",
+      "ResultPath": "$.boot",
+      "Retry": [
+        {
+          "BackoffRate": 2,
+          "ErrorEquals": [
+            "States.TaskFailed",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 4
+        }
+      ],
+      "TimeoutSeconds": 30,
+      "Type": "Task"
+    },
+    "BootBound": {
+      "Choices": [
+        {
+          "BooleanEquals": true,
+          "Next": "Timed",
+          "Variable": "$.boot.bound"
+        },
+        {
+          "BooleanEquals": true,
+          "Next": "WaitBoot",
+          "Variable": "$.boot.retry"
+        }
+      ],
+      "Default": "UnboundBoot",
+      "Type": "Choice"
+    },
+    "OwnsBoot": {
+      "Choices": [
+        {
+          "BooleanEquals": true,
+          "Next": "BindBoot",
+          "Variable": "$.start.owned"
         }
       ],
       "Default": "Skipped",
@@ -27,11 +86,63 @@
     "Skipped": {
       "Type": "Succeed"
     },
+    "StartHost": {
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "Skipped",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "OwnsBoot",
+      "Parameters": {
+        "action": "start",
+        "job.$": "$.job"
+      },
+      "Resource": "@@CONTROLLER_ARN@@",
+      "ResultPath": "$.start",
+      "TimeoutSeconds": 30,
+      "Type": "Task"
+    },
     "Timed": {
       "Branches": [
         {
-          "StartAt": "StartHost",
+          "StartAt": "Readiness",
           "States": {
+            "CleanStop": {
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "Next": "Done",
+                  "ResultPath": "$.error"
+                }
+              ],
+              "End": true,
+              "Parameters": {
+                "action": "stop",
+                "boot.$": "$.boot",
+                "job.$": "$.job"
+              },
+              "Resource": "@@CONTROLLER_ARN@@",
+              "ResultPath": "$.cleanStop",
+              "Retry": [
+                {
+                  "BackoffRate": 2,
+                  "ErrorEquals": [
+                    "States.TaskFailed",
+                    "States.Timeout"
+                  ],
+                  "IntervalSeconds": 3,
+                  "MaxAttempts": 4
+                }
+              ],
+              "TimeoutSeconds": 30,
+              "Type": "Task"
+            },
             "CommandFinished": {
               "Choices": [
                 {
@@ -71,6 +182,7 @@
               "Next": "CommandFinished",
               "Parameters": {
                 "action": "status",
+                "boot.$": "$.boot",
                 "commandId.$": "$.sent.commandId",
                 "job.$": "$.job"
               },
@@ -117,7 +229,9 @@
               "End": true,
               "Parameters": {
                 "action": "stop",
-                "job.$": "$.job"
+                "boot.$": "$.boot",
+                "job.$": "$.job",
+                "reason": "guest-failure"
               },
               "Resource": "@@CONTROLLER_ARN@@",
               "ResultPath": "$.earlyStop",
@@ -151,17 +265,6 @@
               "Default": "EarlyStop",
               "Type": "Choice"
             },
-            "OwnsBoot": {
-              "Choices": [
-                {
-                  "BooleanEquals": true,
-                  "Next": "Readiness",
-                  "Variable": "$.start.owned"
-                }
-              ],
-              "Default": "Done",
-              "Type": "Choice"
-            },
             "Readiness": {
               "Catch": [
                 {
@@ -175,6 +278,7 @@
               "Next": "IsReady",
               "Parameters": {
                 "action": "ready",
+                "boot.$": "$.boot",
                 "job.$": "$.job"
               },
               "Resource": "@@CONTROLLER_ARN@@",
@@ -206,30 +310,11 @@
               "Next": "WasSent",
               "Parameters": {
                 "action": "send",
+                "boot.$": "$.boot",
                 "job.$": "$.job"
               },
               "Resource": "@@CONTROLLER_ARN@@",
               "ResultPath": "$.sent",
-              "TimeoutSeconds": 30,
-              "Type": "Task"
-            },
-            "StartHost": {
-              "Catch": [
-                {
-                  "ErrorEquals": [
-                    "States.ALL"
-                  ],
-                  "Next": "EarlyStop",
-                  "ResultPath": "$.error"
-                }
-              ],
-              "Next": "OwnsBoot",
-              "Parameters": {
-                "action": "start",
-                "job.$": "$.job"
-              },
-              "Resource": "@@CONTROLLER_ARN@@",
-              "ResultPath": "$.start",
               "TimeoutSeconds": 30,
               "Type": "Task"
             },
@@ -238,12 +323,12 @@
                 {
                   "And": [
                     {
-                      "Variable": "$.sent.hostLifecycle",
-                      "IsPresent": true
+                      "IsPresent": true,
+                      "Variable": "$.sent.hostLifecycle"
                     },
                     {
-                      "Variable": "$.sent.hostLifecycle",
-                      "BooleanEquals": true
+                      "BooleanEquals": true,
+                      "Variable": "$.sent.hostLifecycle"
                     }
                   ],
                   "Next": "Done"
@@ -259,7 +344,7 @@
                   "Variable": "$.job.mode"
                 }
               ],
-              "Default": "EarlyStop",
+              "Default": "CleanStop",
               "Type": "Choice"
             },
             "WaitCommand": {
@@ -291,7 +376,7 @@
             "CheckWatchMode": {
               "Choices": [
                 {
-                  "Next": "FarmExempt",
+                  "Next": "WaitFarmLimit",
                   "StringEquals": "farm",
                   "Variable": "$.job.mode"
                 },
@@ -311,7 +396,9 @@
               "End": true,
               "Parameters": {
                 "action": "stop",
-                "job.$": "$.job"
+                "boot.$": "$.boot",
+                "job.$": "$.job",
+                "reason": "deadline"
               },
               "Resource": "@@CONTROLLER_ARN@@",
               "ResultPath": "$.deadlineStop",
@@ -333,12 +420,27 @@
               "Next": "StopOwnedBoot",
               "TimestampPath": "$.job.deadline",
               "Type": "Wait"
+            },
+            "WaitFarmLimit": {
+              "Type": "Wait",
+              "Seconds": 43200,
+              "Next": "StopOwnedBoot"
             }
           }
         }
       ],
       "End": true,
       "Type": "Parallel"
+    },
+    "UnboundBoot": {
+      "Cause": "Could not confirm the new EC2 launch identity; no guest command or stop issued.",
+      "Error": "UnboundBoot",
+      "Type": "Fail"
+    },
+    "WaitBoot": {
+      "Next": "BindBoot",
+      "Seconds": 5,
+      "Type": "Wait"
     }
   },
   "TimeoutSeconds": 4400

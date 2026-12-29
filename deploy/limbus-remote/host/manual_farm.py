@@ -18,7 +18,7 @@ def compatible(profile):
         isinstance(profile, dict)
         and profile.get("mirror") is True
         and profile.get("simulator") is False
-        and profile.get("skip_enkephalin") is True
+        and type(profile.get("skip_enkephalin")) is bool
         and type(profile.get("set_mirror_count")) is int
         and profile["set_mirror_count"] == ROUNDS
         and not any(profile.get(flag) for flag in (

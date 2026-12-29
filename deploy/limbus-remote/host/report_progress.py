@@ -187,7 +187,19 @@ class Progress:
                 run["wallet"] = report
                 self.changed = True
             return
-        if msg.startswith(("配置文件已加载", "正在终止脚本线程")):
+        if msg.startswith("配置文件已加载"):
+            # A new AALC process initialized during an unfinished farm. Preserve
+            # the last verified budget for the independent watchdog instead of
+            # silently forgetting the interrupted run. An explicit stop or
+            # completion clears it first, and paused runs are not resumed.
+            if not run["paused"] and (run.get("farm") or run.get("phase") == "mirror"):
+                self.data["farm_failure"] = {"run": run.copy(), "at": at}
+                self.changed = True
+                if emit:
+                    self.alert("workflow-error", at, emit)
+            self.clear()
+            return
+        if msg.startswith("正在终止脚本线程"):
             self.clear()
             return
         if msg == "脚本任务已经完成":
@@ -326,7 +338,7 @@ class Tail:
         self.path, self.progress, self.boot = path, progress, boot
         self.file = None
 
-    def drain(self, stream, emit):
+    def drain(self, stream, emit, after=0):
         info = os.fstat(stream.fileno())
         if stream.tell() > info.st_size:
             stream.seek(0)
@@ -339,8 +351,9 @@ class Tail:
                 stream.seek(start)
                 break
             marker = parse(line.decode("utf-8", "replace").rstrip("\r\n"))
-            if marker is not None and self.boot <= marker[0] / 1000 <= time.time() + 120:
+            if marker is not None and marker[0] > after and self.boot <= marker[0] / 1000 <= time.time() + 120:
                 self.progress.consume(*marker, emit=emit)
+                self.progress.data["last_stamp"] = max(marker[0], self.progress.data.get("last_stamp", 0))
         return {"dev": info.st_dev, "ino": info.st_ino, "pos": stream.tell()}
 
     @staticmethod
@@ -374,6 +387,7 @@ class Tail:
         self.file = newer
         progress.note_activity(os.fstat(newer.fileno()).st_mtime)
         emit = not bootstrap
+        replay_after = 0
         if fresh and bootstrap:
             if cursor and self.identity(newer) == (cursor["dev"], cursor["ino"]):
                 newer.seek(cursor["pos"])
@@ -398,7 +412,14 @@ class Tail:
                 if not emit:
                     # With no usable checkpoint, reconstruct state from retained history
                     # without notifying on older events.
-                    progress.clear()
+                    # If the old cursor vanished, retain a same-boot active
+                    # farm checkpoint and replay only newer records. A service
+                    # restart/log rotation must not silently erase its budget.
+                    run = progress.run
+                    if run and (run.get("farm") or run.get("phase") == "mirror"):
+                        replay_after = progress.data.get("last_stamp", run["progress"] * 1000)
+                    else:
+                        progress.clear()
                     for path in rotated:
                         try:
                             older = open_regular(path)
@@ -406,8 +427,8 @@ class Tail:
                             continue
                         if older is not None:
                             with older:
-                                self.drain(older, emit=False)
-        progress.data["cursor"] = self.drain(newer, emit=emit)
+                                self.drain(older, emit=False, after=replay_after)
+        progress.data["cursor"] = self.drain(newer, emit=emit, after=replay_after)
         return True
 
 
@@ -496,6 +517,7 @@ def restore(path, boot_id):
         raise RuntimeError("Invalid progress checkpoint")
     if data["boot"] != boot_id:
         data.update(boot=boot_id, run=None, cursor=None, activity=0)
+        data.pop("last_stamp", None)
         data.pop("farm_failure", None)
     return data
 

@@ -361,7 +361,7 @@ class MainWindow(FramelessWindow):
             self.farming_interface.interface_left.start_tasks_from_command(lux_request=request)
             return
         if argv[1:2] == ["resume-mirror"]:
-            from module.mirror_resume import parse_mirror_resume, safe_mirror_profile
+            from module.mirror_resume import parse_mirror_resume, safe_resume_profile
 
             try:
                 limit = parse_mirror_resume(argv[1:])
@@ -371,8 +371,8 @@ class MainWindow(FramelessWindow):
             if self._has_running_script() or self._scheduled_start_pending or self._pending_start_commands:
                 log.warning("镜牢恢复启动已拒绝：已有任务正在运行或等待启动")
                 return
-            if not safe_mirror_profile(cfg):
-                log.warning("镜牢恢复启动已拒绝：当前配置并非跳过换体的单独镜牢任务")
+            if not safe_resume_profile(cfg):
+                log.warning("镜牢恢复启动已拒绝：当前配置并非单独镜牢任务")
                 return
             self.farming_interface.interface_left.start_tasks_from_command(mirror_limit=limit)
             return
