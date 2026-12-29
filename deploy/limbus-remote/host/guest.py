@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -11,8 +12,17 @@ sys.path.insert(0, os.getcwd())
 sys.path.insert(0, "/opt/aalc-discord-progress")
 
 
-def configure():
+def configure(mode=None):
     from module.config import cfg
+
+    # The app checkout must include the weekly policy. Never mutate its code.
+    if mode == "farm" and not Path("tasks/mirror/weekly_policy.py").is_file():
+        raise RuntimeError("Install the tested weekly-policy-capable AALC release before farm")
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short=12", "HEAD"],
+        capture_output=True, text=True, check=False,
+    )
+    startup_log(f"AALC release {commit.stdout.strip() if commit.returncode == 0 else 'unknown'}; mode={mode}")
 
     # Fail closed on restored hosts whose app does not implement durable daily budgets.
     if (not Path("module/daily_lux_ledger.py").is_file()
@@ -28,12 +38,28 @@ def configure():
         "autodaily2_task_exit": [False, False, False, False, True, False, False],
         "set_mirror_count": 10,
         "infinite_dungeons": False,
-        "set_lunacy_to_enkephalin": 2,
+        "set_lunacy_to_enkephalin": 3,
         "no_weekly_bonuses": 2,
         "Dr_Grandet_mode": False,
         "mirror_use_external_2x": False,
         "skip_enkephalin": False,
     }
+    if mode == "farm":
+        slots.update(auto_hard_mirror=True, auto_hard_mirror_once=True,
+                     save_rewards=False, hard_mirror_single_bonuses=False,
+                     floor_3_exit=False)
+        order = [3, 0, 2, 4, 0, 5, 0, 1, 0, 0, 0, 0]
+        for team in cfg.config.teams.values():
+            for key, value in {
+                "team_number": 1, "sinner_order": order.copy(),
+                "chosen_sinners": [int(n > 0) for n in order],
+                "sinners_be_select": 5, "use_team_code": False,
+                "fixed_team_use": False, "normal_to_hard_floor": 0,
+            }.items():
+                cfg.set_value(key, value, config_obj=team)
+        if not cfg.config.teams:
+            raise RuntimeError("No mirror teams configured")
+        print("Mirror roster: Ishmael, Don Quixote, Yi Sang, Ryoshu, Hong Lu", flush=True)
     for key, value in slots.items():
         cfg.set_value(key, value)
         if cfg.get_value(key) != value:
@@ -41,22 +67,57 @@ def configure():
     cfg.save(instant=True)
 
 
-def run(mode):
-    import auto_run
+def startup_log(message):
+    # Keep boot-stage errors available after EC2 shutdown, even if journald
+    # did not retain the previous boot.
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {message}"
+    print(line, flush=True)
+    try:
+        path = Path("logs/managed-start.log")
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(line + "\n")
+    except OSError:
+        pass
 
+
+def ready_game(auto_run):
+    startup_log("Waiting for AALC IPC")
     auto_run.wait_for(auto_run.socket_ready, 75, "AALC IPC")
+    startup_log("Waiting for Steam")
     auto_run.wait_for(lambda: auto_run.command("pgrep", "-x", "steamwebhelper").returncode == 0, 100, "Steam")
-    if not auto_run.game_window() and auto_run.command("pgrep", "-x", "LimbusCompany.e").returncode != 0:
+    # A stale game process is not equivalent to a visible game window.
+    # Retry the Steam URI once before any gameplay profile is dispatched.
+    if not auto_run.game_window():
+        startup_log("Opening Limbus Company")
         auto_run.open_uri("steam://rungameid/1973530")
-    windows = auto_run.wait_for(auto_run.game_window, 180, "Limbus Company")
+    try:
+        windows = auto_run.wait_for(auto_run.game_window, 180, "Limbus Company")
+    except SystemExit:
+        if not auto_run.game_window():
+            startup_log("Game window not ready; retrying Steam launch once")
+            auto_run.open_uri("steam://rungameid/1973530")
+        windows = auto_run.wait_for(auto_run.game_window, 120, "Limbus Company retry")
     wid = windows[-1]
     if auto_run.command("wmctrl", "-i", "-a", hex(int(wid))).returncode != 0:
         raise RuntimeError("Could not activate the Limbus window")
-    auto_run.wait_for(lambda: auto_run.rendered(wid), 25, "Limbus image")
+    startup_log("Waiting for rendered game window")
+    auto_run.wait_for(lambda: auto_run.rendered(wid), 60, "Limbus image")
+    startup_log("Game window ready")
+
+
+def run(mode):
+    import auto_run
+
+    try:
+        ready_game(auto_run)
+    except (Exception, SystemExit) as exc:
+        startup_log(f"Startup failed: {type(exc).__name__}: {exc}")
+        raise
     path = Path("logs/debugLog.log")
     pos = path.stat().st_size if path.is_file() else 0
     ino = path.stat().st_ino if path.is_file() else None
     profile = "autodaily" if mode == "daily" else "autodaily2"
+    startup_log(f"Dispatching profile {profile}")
     with socket.create_connection(("127.0.0.1", 62333), timeout=2) as conn:
         conn.sendall(f"start|--exit|{profile}".encode())
     seen = False
@@ -102,7 +163,7 @@ def publish_wallet():
 if __name__ == "__main__":
     action = sys.argv[1]
     if action == "configure":
-        configure()
+        configure(sys.argv[2] if len(sys.argv) > 2 else None)
     elif action in {"daily", "farm"}:
         try:
             run(action)
@@ -111,4 +172,3 @@ if __name__ == "__main__":
                 publish_wallet()
     else:
         raise SystemExit("Invalid action")
-

@@ -216,7 +216,7 @@ assert (root / "module/daily_lux_ledger.py").is_file()
 assert "DAILY_LUX_BUDGET_V1 = True" in (root / "tasks/base/script_task_scheme.py").read_text()
 assert profile.get("autodaily_task") == [True, True, True, False]
 assert profile.get("set_EXP_count") == 1 and profile.get("set_thread_count") == 3
-assert profile.get("set_lunacy_to_enkephalin") == 2
+assert profile.get("set_lunacy_to_enkephalin") == 3
 """
 
 CHECK_PROFILE = """

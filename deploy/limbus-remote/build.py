@@ -4,12 +4,35 @@ import argparse
 import base64
 import gzip
 import json
+import lzma
 import re
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 GZIP = re.compile(r"@@GZIP:([a-zA-Z0-9_/.-]+)@@")
+
+
+def compact_guest(guest):
+    """Render the same document under CloudFormation's inline template limit."""
+    document = json.loads(json.dumps(guest))
+    commands = document["mainSteps"][0]["inputs"]["runCommand"]
+    script = commands[0]
+    for literal, argument in (("mode='{{ Mode }}'", 'mode="$1"'),
+                              ("lifecycle='{{ HostLifecycle }}'", 'lifecycle="$2"')):
+        if script.count(literal) != 1:
+            raise ValueError("Missing unique guest parameter assignment")
+        script = script.replace(literal, argument, 1)
+    payload = base64.b64encode(lzma.compress(script.encode("utf-8"))).decode("ascii")
+    commands[:] = [
+        "set -eu",
+        "mode='{{ Mode }}'",
+        "lifecycle='{{ HostLifecycle }}'",
+        f"command=$(printf '%s' '{payload}' | base64 -d | /usr/bin/python3 -c 'import lzma,sys;sys.stdout.buffer.write(lzma.decompress(sys.stdin.buffer.read()))')",
+        'exec /bin/bash -c "$command" -- "$mode" "$lifecycle"',
+    ]
+    return document
+
 
 def build(output, controller_arn=None):
     output = Path(output)
@@ -25,6 +48,7 @@ def build(output, controller_arn=None):
     if "@@GZIP:" in guest["mainSteps"][0]["inputs"]["runCommand"][0]:
         raise ValueError("Unresolved source marker")
     (output / "automation-guest.json").write_text(json.dumps(guest, indent=2) + "\n")
+    (output / "automation-guest.compact.json").write_text(json.dumps(compact_guest(guest), indent=2) + "\n")
     (output / "discord-guest.json").write_bytes((ROOT / "ssm/discord-guest.json").read_bytes())
     if controller_arn:
         if not re.fullmatch(r"arn:[a-z0-9-]+:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+", controller_arn):

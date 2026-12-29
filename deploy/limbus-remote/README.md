@@ -30,6 +30,12 @@ Build locally with Python 3.10+:
 python build.py --output dist
 ```
 
+The builder also emits `automation-guest.compact.json` for the CloudFormation
+`Guest.Properties.Content` resource. Its decoded shell script is identical to
+the regular document (with mode/lifecycle passed as fixed positional
+arguments). Use the CI-promoted revision and update the stack in place rather
+than maintaining a separate hand-edited SSM launch script.
+
 Pass `--controller-arn` to additionally render the Step Functions definition.
 The Lambda ZIPs use the Lambda-provided AWS SDK and contain the actual handler
 source. Deploy with narrowly scoped IAM roles and separate per-environment
@@ -68,6 +74,13 @@ and service roles.
   to blindly patch older reporters.
 - Generated gzip payloads in committed SSM documents. The builder creates them
   from the tracked sources, eliminating divergent copies.
+
+The guest does not patch the AALC Git checkout. Weekly hard-mode/reward and
+mirror-lobby behavior belongs in the tested Linux release. The farm mode
+requires the integrated weekly policy and sets the existing Team 1 preset.
+The boot-local dispatch guard prevents repeated farm/daily starts. The
+restored-image migration of installed host refill defaults is isolated from
+the app checkout; the canonical defaults and watchdog now use three refills.
 
 The published source is a migration target, not an automatic deployment:
 install the non-secret config and canonical host reporter first; validate the

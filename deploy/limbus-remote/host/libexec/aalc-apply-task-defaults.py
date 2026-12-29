@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 
 from ruamel.yaml import YAML
 
-desired = {"no_weekly_bonuses": 2, "set_lunacy_to_enkephalin": 2}
+desired = {"no_weekly_bonuses": 2, "set_lunacy_to_enkephalin": 3, "skip_enkephalin": False}
 yaml = YAML()
 yaml.preserve_quotes = True
 
@@ -35,14 +35,14 @@ def apply_defaults(path: Path, *, mirror_retry: bool = False) -> None:
     else:
         if not desired.keys() <= cfg.keys():
             raise RuntimeError("Expected the saved AALC task settings")
-        if all(type(cfg[key]) is int and cfg[key] == value for key, value in desired.items()):
+        if all(type(cfg[key]) is type(value) and cfg[key] == value for key, value in desired.items()):
             return
         cfg.update(desired)
     atomic_write(path, stat.S_IMODE(original.st_mode), lambda stream: yaml.dump(cfg, stream))
     if mirror_retry:
         print("AALC mirror defaults: fight to last man; Team 1 floor 5 shop enabled", flush=True)
     else:
-        print("AALC defaults: weekly bonus disabled permanently; at most 2 Lunacy refills", flush=True)
+        print("AALC defaults: weekly bonus disabled permanently; at most 3 Lunacy refills", flush=True)
 
 
 def atomic_write(path, mode, write):
