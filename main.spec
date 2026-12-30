@@ -1,21 +1,32 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
+import tempfile
 from hashlib import file_digest
 from pathlib import Path
 
 import rapidocr
+import yaml
 
 IS_WINDOWS = sys.platform == "win32"
 sys.modules['FixTk'] = None
 
 block_cipher = None
 
-# 3.10.1 的安装包只自带 v6 检测和识别模型。按项目配置预取 v4，构建时校验并只收集这两个文件。
-rapidocr.download_models(Path(SPECPATH) / "assets/config/default_rapidocr.yaml")
+# Bundle both the tested v6 recognizer and the v4 detector/recognizer fallback.
+# Keep the base config readable by older RapidOCR hosts until they are migrated.
+ocr_config = Path(SPECPATH) / "assets/config/default_rapidocr.yaml"
+rapidocr.download_models(ocr_config)
+with tempfile.TemporaryDirectory() as temp_dir:
+    v6_config = yaml.safe_load(ocr_config.read_text(encoding="utf-8"))
+    v6_config["Rec"].update(lang_type="en", model_type="small", ocr_version="PP-OCRv6")
+    v6_path = Path(temp_dir) / "rapidocr-v6.yaml"
+    v6_path.write_text(yaml.safe_dump(v6_config), encoding="utf-8")
+    rapidocr.download_models(v6_path)
 install_dir = Path(rapidocr.__file__).resolve().parent
 model_hashes = {
     "ch_PP-OCRv4_det_mobile.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
     "ch_PP-OCRv4_rec_mobile.onnx": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
+    "PP-OCRv6_rec_small.onnx": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
 }
 add_data = [(str(install_dir / "*.yaml"), "rapidocr")]
 for filename, checksum in model_hashes.items():

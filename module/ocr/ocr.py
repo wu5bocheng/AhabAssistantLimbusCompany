@@ -42,8 +42,20 @@ class OCR(metaclass=SingletonMeta):
         if config_path is None:
             # 找不到就明确说出来：静默回落会让 CPU 占用翻几倍且无从察觉。
             logger.warning(f"未找到 OCR 配置 {OCR_CONFIG_PATH}，改用 rapidocr 默认配置（线程数不受限）")
-        # 3.10.1 默认使用 v6。即使配置文件丢失，也只加载发布包内的 v4 检测和识别模型。
-        self.engine = RapidOCR(
+        self.config_path = config_path
+        # Keep the tested detector and coordinates. PP-OCRv6 Small is multilingual
+        # and performed best on the recorded English game UI at similar latency.
+        self.using_v6 = hasattr(OCRVersion, "PPOCRV6") and hasattr(ModelType, "SMALL")
+        try:
+            self.engine = self._make_engine(use_v6=self.using_v6)
+        except Exception:
+            if not self.using_v6:
+                raise
+            self._fallback_to_v4()
+        self.logger.info("OCR recognition model: %s", "PP-OCRv6 Small" if self.using_v6 else "PP-OCRv4 Mobile")
+
+    def _make_engine(self, *, use_v6: bool) -> RapidOCR:
+        return RapidOCR(
             params={
                 "Global.use_cls": False,
                 "Det.engine_type": EngineType.ONNXRUNTIME,
@@ -51,12 +63,17 @@ class OCR(metaclass=SingletonMeta):
                 "Det.model_type": ModelType.MOBILE,
                 "Det.ocr_version": OCRVersion.PPOCRV4,
                 "Rec.engine_type": EngineType.ONNXRUNTIME,
-                "Rec.lang_type": LangRec.CH,
-                "Rec.model_type": ModelType.MOBILE,
-                "Rec.ocr_version": OCRVersion.PPOCRV4,
+                "Rec.lang_type": LangRec.EN if use_v6 else LangRec.CH,
+                "Rec.model_type": ModelType.SMALL if use_v6 else ModelType.MOBILE,
+                "Rec.ocr_version": OCRVersion.PPOCRV6 if use_v6 else OCRVersion.PPOCRV4,
             },
-            config_path=config_path,
+            config_path=self.config_path,
         )
+
+    def _fallback_to_v4(self) -> None:
+        self.logger.exception("PP-OCRv6 inference failed; reverting to PP-OCRv4 Mobile")
+        self.engine = self._make_engine(use_v6=False)
+        self.using_v6 = False
 
     def run(self, image: Image.Image | np.ndarray | str) -> RapidOCROutput:
         """执行OCR识别，支持Image对象、文件路径和np.ndarray对象"""
@@ -90,7 +107,15 @@ class OCR(metaclass=SingletonMeta):
             clahe = createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
             padded, pad = _pad_text_crop(img_cv_gray)
             processed_image = clahe.apply(padded)
-            results = self.engine(processed_image)
+            try:
+                results = self.engine(processed_image)
+            except Exception:
+                if not self.using_v6:
+                    raise
+                # New RapidOCR initializes the model lazily on its first call.
+                # An unavailable/incompatible model falls back once, not per frame.
+                self._fallback_to_v4()
+                results = self.engine(processed_image)
             if pad and results.boxes is not None:
                 # 调用方按原图计算点击位置，检测框和可视化底图都要去掉补边。
                 height, width = img_cv_gray.shape

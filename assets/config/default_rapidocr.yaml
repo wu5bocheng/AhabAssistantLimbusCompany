@@ -21,7 +21,7 @@ Global:
     # 仅在绘制可视化结果时加载字体。
     font_path: null
     log_level: "info" # debug / info / warning / error / critical
-    # 源码运行和打包均使用 rapidocr/models 下的 v4 模型。
+    # 模型存放在 rapidocr/models。保留 v4 基础配置兼容旧版运行时，源码优先使用 v6 Small 识别。
     model_root_dir: null
 
 EngineConfig:
