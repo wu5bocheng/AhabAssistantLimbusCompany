@@ -44,6 +44,8 @@ class Battle:
         self.INIT_CHANCE = 16
         self.running = True  # 用于外部打断战斗逻辑执行
         self.defense_all_time = False
+        self._defense_fallback = False
+        self._fallback_failures = 0
         self.fail_times = 0
         self.cur_turn = 1
         self.is_tool = is_tool
@@ -172,6 +174,10 @@ class Battle:
         defense_for_solo_state: DefenseForSoloState | None = None,
         defense_for_solo_used_this_turn: bool = False,
     ) -> bool:
+        if self._defense_fallback:
+            # A failed defense must not trigger another drag on the same screen.
+            self._fallback_to_winrate()
+            return False
         auto.mouse_click_blank()
         use_limited_defense = (
             defense_for_solo_state is not None
@@ -188,8 +194,12 @@ class Battle:
             )
             defense_solution = self._defense_this_round_creature if is_creature_battle else self._defense_this_round
 
-        if use_limited_defense or use_first_round_defense:
-            mode_name = "小指良单通连续防御" if use_limited_defense else "第一回合全员防御"
+        if use_limited_defense or use_first_round_defense or self.defense_all_time:
+            mode_name = (
+                "小指良单通连续防御" if use_limited_defense
+                else "第一回合全员防御" if use_first_round_defense
+                else "全员防御"
+            )
             started = defense_solution()
             if not self.running:
                 return False
@@ -202,10 +212,11 @@ class Battle:
                     if defense_for_solo_state.remaining_turns == 0:
                         log.info("本次镜牢的连续防御已完成，后续回合恢复普通战斗操作")
             else:
-                msg = f"{mode_name}未确认开战，本回合改为P+Enter"
-                self._start_auto_battle()
-        elif self.defense_all_time:
-            msg = "全员防御后确认开战" if defense_solution() else "全员防御后未确认开战"
+                # Do not re-enter the defense path if the pause frame was missed.
+                self._defense_fallback = True
+                msg = f"{mode_name}未确认开战，本场剩余回合改为P+Enter"
+                log.warning(msg)
+                self._fallback_to_winrate()
         elif (avoid_skill_3 or prioritize_skill_3) and auto.find_element("battle/gear_left.png", threshold=0.9):
             use_prioritize_skill_3 = prioritize_skill_3 and not avoid_skill_3
             mode_name = "优先" if use_prioritize_skill_3 else "避免"
@@ -262,7 +273,15 @@ class Battle:
                 return True
         return False
 
+    def _fallback_to_winrate(self) -> bool:
+        started = self._start_winrate_round()
+        self._fallback_failures = 0 if started else self._fallback_failures + 1
+        return started
+
     def _start_lux_round(self) -> bool:
+        return self._start_winrate_round()
+
+    def _start_winrate_round(self) -> bool:
         """Verify P+Enter; use the visible Start button if Enter didn't submit."""
         if not self.running:
             return False
@@ -270,7 +289,7 @@ class Battle:
         auto.key_press("p")
         sleep(0.5)
         if self._submit_prepared_round():
-            log.debug("刷本回合：已从画面确认 Enter 开战")
+            log.debug("P+Enter：已从画面确认开战")
             return True
         if not self.running or auto.take_screenshot(interval=0.2) is None:
             return False
@@ -280,7 +299,7 @@ class Battle:
         ):
             return False
         if auto.click_element("battle/gear_right.png", model="clam"):
-            log.info("刷本回合 Enter 后未确认开战，改用画面上的开战按钮")
+            log.info("P+Enter 后未确认开战，改用画面上的开战按钮")
             return self._wait_for_round_submission()
         return False
 
@@ -320,11 +339,14 @@ class Battle:
             turn_ocr_bbox = ImageUtils.get_bbox(ImageUtils.load_image("battle/turn_ocr_assets.png"))
 
         first_turn = True
+        self._defense_fallback = False
+        self._fallback_failures = 0
+        recognition_fallback_attempted = False
         defense_for_solo_used_this_turn = False
         start_time = time.time()
 
         def perform_battle_operation() -> None:
-            nonlocal defense_for_solo_used_this_turn, lux_round_failures
+            nonlocal first_turn, defense_for_solo_used_this_turn, lux_round_failures
             if lux_kind:
                 lux_round_failures = 0 if self._start_lux_round() else lux_round_failures + 1
                 return
@@ -337,6 +359,10 @@ class Battle:
                 defense_for_solo_used_this_turn=defense_for_solo_used_this_turn,
             )
             defense_for_solo_used_this_turn = defense_for_solo_used_this_turn or limited_defense_succeeded
+            # The first-turn operation has been attempted even if the outer
+            # screenshot loop misses a short pause/animation frame.
+            if not infinite_battle:
+                first_turn = False
 
         self.fail_times = 0
         while self.running:
@@ -416,6 +442,7 @@ class Battle:
             if auto.find_element("battle/pause_assets.png"):
                 battle_observed = True
                 lux_round_failures = 0
+                self._fallback_failures = 0
                 sleep(2 * waiting)
                 chance = self.INIT_CHANCE
                 first_turn = False
@@ -479,6 +506,13 @@ class Battle:
                                 return False
                             if auto.click_element("battle/setting_assets.png"):
                                 continue
+
+            if mirror_floor is not None and self._fallback_failures >= 3:
+                record_mirror_failure(
+                    "battle-recognition-exhausted", mirror_floor, auto.screenshot,
+                    "P+Enter and visible Start unconfirmed 3 times",
+                )
+                break
 
             # 如果正在战斗待机界面
             # 更新回合数
@@ -689,6 +723,21 @@ class Battle:
                 if infinite_battle:
                     continue
                 if mirror_floor is not None:
+                    # Only submit when independent battle controls are visible;
+                    # never blindly press Enter on a reward or event screen.
+                    if not recognition_fallback_attempted and auto.find_element(
+                        "battle/gear_right.png", model="aggressive"
+                    ) and (
+                        auto.find_element("battle/gear_left.png", model="aggressive")
+                        or auto.find_element("battle/skill_table_left.png", model="aggressive")
+                        or auto.find_element("battle/win_rate_card.png", model="aggressive")
+                    ):
+                        recognition_fallback_attempted = True
+                        self._defense_fallback = True
+                        log.warning("战斗识别重试耗尽，仍有战斗操作栏，最后尝试P+Enter")
+                        if self._fallback_to_winrate():
+                            chance = self.INIT_CHANCE
+                            continue
                     record_mirror_failure("battle-recognition-exhausted", mirror_floor, auto.screenshot)
                 break
 
@@ -816,7 +865,8 @@ class Battle:
 
             skill_list.append([gear_right[0] + 5 * skill_nums * scale, gear_right[1] + 150 * scale])
 
-            if auto.mouse_drag_link(skill_list) is False:
+            if not self.running or auto.mouse_drag_link(skill_list) is False:
+                log.warning("全员防御：技能链拖动失败")
                 return False
 
             auto.mouse_to_blank()
@@ -841,11 +891,10 @@ class Battle:
             Battle._calculate_skills_position(skill_list, gear_left, skill_nums)
 
             for skill in skill_list:
-                auto.mouse_click(skill[0], skill[1])
-                if cfg.simulator:
-                    sleep(cfg.mouse_action_interval)
-                else:
-                    sleep(cfg.mouse_action_interval // 1.5)
+                if not self.running or auto.mouse_click(skill[0], skill[1]) is False:
+                    log.warning("全员防御：技能切换失败")
+                    return False
+                sleep(cfg.mouse_action_interval if cfg.simulator else cfg.mouse_action_interval / 1.5)
 
             skill_list.insert(0, gear_left)
             skill_list.append([gear_right[0] + 5 * skill_nums * scale, gear_right[1] + 150 * scale])
@@ -857,10 +906,11 @@ class Battle:
             sleep(0.5)
             return self._submit_prepared_round()
         except Exception:
+            log.exception("全员防御失败")
             return False
 
-    def _defense_this_round_creature(self, retry_times: int = 3) -> bool:
-        """集中遭遇战守备：首轮识别一次，失败后逐技能重新定位。"""
+    def _defense_this_round_creature(self) -> bool:
+        """集中遭遇战守备：只尝试一轮，失败立即交由P+Enter。"""
         try:
             scale = cfg.set_win_size / 1440
             left = auto.find_element("battle/skill_table_left.png")
@@ -881,53 +931,37 @@ class Battle:
                 slots, left, int(span / (145 * scale)) + 1, y_offset_base=0, x_offset_base=120
             )
             for x, y in slots:
-                auto.mouse_click(x, y)
+                if not self.running or auto.mouse_click(x, y) is False:
+                    return False
                 sleep(cfg.mouse_action_interval if cfg.simulator else cfg.mouse_action_interval / 1.5)
             skills = [(x, y - 150 * scale) for x, y in slots]
-            for attempt in range(retry_times):
-                targets = []  # 仅在本轮复用，不跨重试或游戏回合保留坐标。
-                # 第一轮也先取消残留选中、复位镜头，不等整轮失败后才准备。
-                auto.mouse_click_blank()
-                camera = auto.find_element("battle/schadenfreude_left.png", take_screenshot=True) or auto.find_element(
-                    "battle/schadenfreude_right.png"
-                )
-                if camera:
-                    auto.mouse_click(*camera)
-                    sleep(0.5)
-                for index, skill in enumerate(skills):
-                    auto.mouse_click(*skill)
-                    # 每轮首个技能等待镜头稳定，其余技能保持短等待。
-                    settle_time = 1.0 if index == 0 else 0.2
-                    sleep(settle_time)
-                    if index == 0 or attempt > 0:
-                        screenshot = auto.take_screenshot()
-                        if screenshot is None:
-                            log.debug(f"集中遭遇战守备第{attempt + 1}轮技能{index + 1}/{len(skills)}：截图失败")
-                            break
-                        targets = find_enemy_skills(np.asarray(screenshot))
-                        log.debug(
-                            f"集中遭遇战守备第{attempt + 1}轮技能{index + 1}/{len(skills)}："
-                            f"识别到目标{len(targets)}个"
-                        )
-                        if not targets:
-                            log.debug("未找到可守备的敌方技能框，重新定位")
-                            break
-                    else:
-                        log.debug(f"集中遭遇战守备第1轮技能{index + 1}/{len(skills)}：复用本轮{len(targets)}个目标")
-                    # 首轮复用排序后的目标；重试时以新截图坐标为准。
-                    target = targets[index % len(targets)]
-                    center = tuple(round(value) for value in target["center"])
-                    auto.mouse_click(*center)
-                    sleep(0.3)
-                else:
-                    if self._submit_prepared_round():
-                        log.debug(f"集中遭遇战守备第{attempt + 1}轮开战成功")
-                        return True
-                    log.debug("守备分配后未开战，重新定位并分配")
-                if not self.running:
+            auto.mouse_click_blank()
+            camera = auto.find_element("battle/schadenfreude_left.png", take_screenshot=True) or auto.find_element(
+                "battle/schadenfreude_right.png"
+            )
+            if camera:
+                if auto.mouse_click(*camera) is False:
                     return False
-                auto.key_press("p")
-            return False
+                sleep(0.5)
+            targets = []
+            for index, skill in enumerate(skills):
+                if not self.running or auto.mouse_click(*skill) is False:
+                    return False
+                sleep(1.0 if index == 0 else 0.2)
+                if index == 0:
+                    screenshot = auto.take_screenshot()
+                    if screenshot is None:
+                        return False
+                    targets = find_enemy_skills(np.asarray(screenshot))
+                    if not targets:
+                        log.warning("集中遭遇战守备：未找到可守备的敌方技能框")
+                        return False
+                target = targets[index % len(targets)]
+                center = tuple(round(value) for value in target["center"])
+                if auto.mouse_click(*center) is False:
+                    return False
+                sleep(0.3)
+            return self._submit_prepared_round()
         except Exception:
             log.exception("集中遭遇战守备失败")
             return False

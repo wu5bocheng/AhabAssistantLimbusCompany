@@ -141,6 +141,7 @@ class Progress:
                 self.changed = True
 
     def progress(self, at, **values):
+        self.run.pop("battle_failed", None)
         self.run.update(values, progress=at, problem=None, issue_sent=None, no_progress=False)
         self.changed = True
 
@@ -225,8 +226,20 @@ class Progress:
             self.changed = True
         elif msg == "开始执行 一次镜牢" and (run["phase"] != "mirror" or not run.get("farm")):
             self.progress(at, phase="mirror", farm=True)
+        elif msg.startswith(("镜牢退出原因=battle-recognition-exhausted", "镜牢退出原因=battle-timeout")) and (
+            run.get("farm") or run["phase"] == "mirror"
+        ):
+            # The battle decorator logs "end" even on recognition failure.
+            old = run["problem"]
+            first = old["first"] if old and old["kind"] == "battle-recognition" and at - old["last"] <= 180 else at
+            run["problem"] = dict(kind="battle-recognition", first=first, last=at)
+            run["battle_failed"] = True
+            self.changed = True
         elif msg == "结束执行 一次战斗" and (run.get("farm") or run["phase"] == "mirror"):
-            self.progress(at, farm=True)
+            if run.pop("battle_failed", False):
+                self.changed = True
+            else:
+                self.progress(at, farm=True)
         elif (match := MIRROR.fullmatch(msg)) and int(match[1]) > run["count"]:
             count = int(match[1])
             self.progress(at, count=count, floor=None, phase=None, farm=True)

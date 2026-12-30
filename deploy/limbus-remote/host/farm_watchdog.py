@@ -18,6 +18,8 @@ SILENCE_WINDOW = 600
 PROGRESS_WINDOW = 1800
 ERROR_WINDOW = 300
 ERROR_FRESH = 60
+BATTLE_FAILURE_WINDOW = 120
+BATTLE_FAILURE_FRESH = 120
 FAILURE_FRESH = 240
 RECOVERY_TIMEOUT = 300
 DAILY_LIFECYCLE_V1 = True
@@ -89,6 +91,7 @@ class Stall:
             "network-retry": "持续 5 分钟出现游戏网络错误，同时没有刷牢进度。",
             "device": "持续 5 分钟无法连接游戏设备，同时没有刷牢进度。",
             "workflow-error": "AALC 的镜牢任务异常退出，未收到正常结束。",
+            "battle-recognition": "镜牢战斗反复识别失败超过 2 分钟，未确认正常进度。",
         }
         return "\n".join(labels[signal] for signal in self.signals)
 
@@ -106,9 +109,13 @@ def classify(run, wall, low_cpu=None, managed_daily=False):
         signals.append("no-logs")
     if age >= PROGRESS_WINDOW:
         signals.append("no-progress")
-    if run.problem and age >= ERROR_WINDOW:
+    if run.problem:
         kind, first, last = run.problem
-        if kind in {"capture", "network-retry", "device"} and last - first >= ERROR_WINDOW and 0 <= wall - last <= ERROR_FRESH:
+        if (kind == "battle-recognition" and run.farming and age >= BATTLE_FAILURE_WINDOW
+                and last - first >= BATTLE_FAILURE_WINDOW and 0 <= wall - last <= BATTLE_FAILURE_FRESH):
+            signals.append(kind)
+        elif (kind in {"capture", "network-retry", "device"} and age >= ERROR_WINDOW
+                and last - first >= ERROR_WINDOW and 0 <= wall - last <= ERROR_FRESH):
             signals.append(kind)
     return Stall(tuple(signals), low_cpu) if signals else None
 

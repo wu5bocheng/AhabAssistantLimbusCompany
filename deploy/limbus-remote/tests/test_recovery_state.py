@@ -23,6 +23,26 @@ class RecoveryStateTest(unittest.TestCase):
         p.consume(1004000, "楼层识别结果：当前为第4层", emit=False)
         return p
 
+    def test_repeated_battle_recognition_failure_is_not_progress(self):
+        p = self.farm()
+        for at in (1010, 1071, 1132):
+            p.consume(at * 1000, "镜牢退出原因=battle-recognition-exhausted 楼层=4", emit=False)
+            p.consume(at * 1000 + 1, "结束执行 一次战斗", emit=False)
+            self.assertEqual(p.run["progress"], 1004)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            p.data.update(boot="boot", activity=1132)
+            path.write_text(json.dumps(p.data))
+            run = wd.read_run(path, "boot")
+            self.assertIsNone(wd.classify(run, 1131))
+            self.assertIn("battle-recognition", wd.classify(run, 1132, low_cpu=95).signals)
+            self.assertIsNone(wd.classify(run, 1253, low_cpu=95))
+            p.consume(1140000, "结束执行 一次战斗", emit=False)
+            self.assertIsNone(p.run["problem"])
+            self.assertEqual(p.run["progress"], 1140)
+            path.write_text(json.dumps(p.data))
+            self.assertIsNone(wd.classify(wd.read_run(path, "boot"), 1141))
+
     def test_restart_keeps_exact_remaining_rounds(self):
         p = self.farm()
         p.consume(1005000, "配置文件已加载，版本号：dev", emit=False)
