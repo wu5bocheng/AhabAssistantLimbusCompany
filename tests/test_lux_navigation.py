@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from module.lux_run import MIN_THREAD_LEVEL
+
 SOURCE = Path(__file__).resolve().parents[1] / "tasks/daily/luxcavation.py"
 TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 
@@ -41,11 +43,13 @@ class DefaultPageAuto:
 
     screenshot = SimpleNamespace(size=(1280, 720), width=1280)
 
-    def __init__(self, kind):
+    def __init__(self, kind, *, stage_click_works=True, missing_highest=False):
         self.screen = kind
         self.clicks = []
         self.hovering = False
         self.enter_reads = 0
+        self.stage_click_works = stage_click_works
+        self.missing_highest = missing_highest
 
     def take_screenshot(self):
         return self.screenshot
@@ -66,7 +70,7 @@ class DefaultPageAuto:
                 return None if self.enter_reads == 1 else (433, 491)
         if self.screen == "thread levels" and name == "luxcavation/thread_consume.png":
             points = [(807, 422), (807, 319)]
-            if not self.hovering:
+            if not self.hovering and not self.missing_highest:
                 points.append((807, 524))
             return points
         return None
@@ -76,7 +80,7 @@ class DefaultPageAuto:
         if self.screen == "thread":
             self.screen = "thread levels"
             self.hovering = True
-        else:
+        elif self.stage_click_works:
             self.screen = "team"
 
     def mouse_to_blank(self):
@@ -89,10 +93,11 @@ class NavigationTests(unittest.TestCase):
         ns = {
             "auto": auto, "sleep": lambda _: None, "cannotOperateGameError": RuntimeError,
             "cfg": SimpleNamespace(set_win_size=1440), "log": SimpleNamespace(debug=lambda _: None),
+            "MIN_THREAD_LEVEL": MIN_THREAD_LEVEL,
         }
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), ns)
         if levels is not None:
-            ns["_selected_level"] = lambda kind, pos: levels[kind, pos]
+            ns["_selected_level"] = lambda kind, pos: levels(kind, pos) if callable(levels) else levels[kind, pos]
         return ns[name]()
 
     def test_exp_enters_rightmost_stage_without_moving_default_page(self):
@@ -109,7 +114,8 @@ class NavigationTests(unittest.TestCase):
 
     def test_thread_tab_beats_generic_escape(self):
         auto = FakeAuto(True)
-        self.run_navigation(auto, "thread_luxcavation")
+        with self.assertRaisesRegex(RuntimeError, "没有已核实"):
+            self.run_navigation(auto, "thread_luxcavation")
         self.assertTrue(auto.entered)
         self.assertEqual(auto.escapes, 0)
 
@@ -121,3 +127,52 @@ class NavigationTests(unittest.TestCase):
                     self.run_navigation(auto, name)
                 self.assertEqual(auto.frames, 60)
                 self.assertEqual(auto.escapes, 60)
+
+    def test_thread_never_clicks_lv50_if_highest_missing(self):
+        auto = DefaultPageAuto("thread", missing_highest=True)
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491)])
+
+    def test_thread_failed_highest_click_retries_only_highest(self):
+        auto = DefaultPageAuto("thread", stage_click_works=False)
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): 60}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491)] + [(817, 488)] * 3)
+
+    def test_thread_unknown_bottom_level_never_clicks(self):
+        auto = DefaultPageAuto("thread")
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): None}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491)])
+
+    def test_thread_transient_ocr_retries_until_two_agree(self):
+        auto = DefaultPageAuto("thread")
+        bottom = iter([None, 50, 65, 65])
+        def levels(kind, pos):
+            return next(bottom) if pos[1] == 524 else {319: 40, 422: 50}[pos[1]]
+        self.assertEqual(self.run_navigation(auto, "thread_luxcavation", levels), 65)
+        self.assertEqual(auto.clicks, [(462, 491), (817, 488)])
+
+    def test_thread_does_not_click_inconsistent_highest_row(self):
+        auto = DefaultPageAuto("thread")
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 65, ("thread", (807, 524)): 60}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491)])
+
+    def test_thread_highest_disappears_after_failed_click(self):
+        class LostHighestAuto(DefaultPageAuto):
+            def mouse_click(self, x, y):
+                super().mouse_click(x, y)
+                if self.screen == "thread levels" and len(self.clicks) == 2:
+                    self.missing_highest = True
+
+        auto = LostHighestAuto("thread", stage_click_works=False)
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): 60}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491), (817, 488)])

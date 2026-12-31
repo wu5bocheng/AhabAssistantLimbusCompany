@@ -4,7 +4,7 @@ from module.automation import auto
 from module.config import cfg
 from module.daily_lux_ledger import DailyLuxLedger
 from module.logger import log
-from module.lux_run import LuxOutcome, LuxResult
+from module.lux_run import MIN_THREAD_LEVEL, LuxOutcome, LuxResult
 from module.lux_team import mirror_lux_team
 from module.my_error.my_error import cannotOperateGameError, unableToFindTeamError
 from tasks.base.back_init_menu import back_init_menu
@@ -49,6 +49,8 @@ def run_lux_once(kind, index, total, *, ledger=None):
         else:
             team = cfg.daily_teams
         level = navigate(1)
+        if kind == "thread" and (level is None or level < MIN_THREAD_LEVEL):
+            raise cannotOperateGameError(f"纽本等级 {level or '未识别'} 未达到 Lv{MIN_THREAD_LEVEL}，拒绝出战")
         if not select_battle_team(team):
             raise unableToFindTeamError(f"未验证队伍 #{team}")
         log.info(f"{label} {index}/{total}：等级 {level or '未识别'}，已选择队伍 #{team}")

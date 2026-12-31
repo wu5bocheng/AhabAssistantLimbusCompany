@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 MAX_LUX_RUNS = 99
+# Account has unlocked Lv60; never spend a Thread reward on a lower stage.
+MIN_THREAD_LEVEL = 60
 LUX_COMMANDS = {"xp-only": "EXP", "thread-only": "thread"}
 
 
@@ -29,10 +31,10 @@ def parse_lux_request(args: list[str]) -> tuple[str, int]:
 
 def read_lux_level(texts: list[str]) -> int | None:
     levels = {
-        int(number)
+        int(number.upper().replace("O", "0"))
         for text in texts
         for number in re.findall(
-            r"(?i)(?:\bLv[.]?\s*|\bdif{1,2}i?culty[:：\s]*l[vy][.]?\s*|等级\s*)([1-9][0-9]?)\b",
+            r"(?i)(?:\bLv[.]?\s*|\bdif{1,2}i?culty[:：\s]*l[vy][.]?\s*|等级\s*)([1-9][0-9o]?)\b",
             text,
         )
     }

@@ -26,6 +26,9 @@ def test_counts_are_bounded_and_stage_is_not_guessed_from_cost():
             parse_lux_request(["xp-only", count])
     assert read_lux_level(["Lv. 50", "Cost: 3"]) == 50
     assert read_lux_level(["Difficulty Ly60"]) == 60
+    assert read_lux_level(["Difficulty Lv6O"]) == 60
+    assert read_lux_level(["Difficulty Lv5O"]) == 50
+    assert read_lux_level(["Difficulty Lv6O", "Lv50"]) is None
     assert read_lux_level(["Ly60"]) is None
     assert read_lux_level(["Lv. 50", "Lv. 40"]) is None
     assert read_lux_level(["Cost: 3"]) is None
