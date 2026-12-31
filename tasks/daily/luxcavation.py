@@ -3,7 +3,7 @@ from time import sleep
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
-from module.lux_run import read_lux_level
+from module.lux_run import MIN_THREAD_LEVEL, read_lux_level
 from module.my_error.my_error import cannotOperateGameError
 from module.ocr import ocr
 from tasks.base.attendance import dismiss_attendance_popup
@@ -163,22 +163,52 @@ def _thread_stage_list_open():
 
 
 def _choose_thread_stage(entries):
-    width, height = auto.screenshot.size
-    # The freshly opened list already shows the highest unlocked row at the bottom.
+    # A failed click is not a reason to spend a reward on a lower stage.
+    # Require two fresh frames of the highest row, not just a cost icon.
     log.debug(f"纽本默认页检测到 {len(entries)} 个关卡入口（从下到上）: {entries}")
-    for x, y in entries:
-        stage_level = _selected_level("thread", (x, y))
-        log.debug(f"纽本尝试关卡：等级 {stage_level or '未识别'}")
+    highest_seen = MIN_THREAD_LEVEL
+    clicked_level = None
+    for attempt in range(3):
+        previous = None
+        for _ in range(6):
+            if auto.take_screenshot() is None:
+                previous = None
+                continue
+            if auto.find_element("teams/identify_assets.png", model="clam"):
+                if clicked_level is not None:
+                    return clicked_level
+                raise cannotOperateGameError("纽本编队界面没有已核实的关卡等级")
+            entries = _thread_stage_entries()
+            if entries:
+                # The freshly opened list displays the highest unlocked row at the bottom.
+                readings = [(point, _selected_level("thread", point)) for point in entries]
+                highest_seen = max(highest_seen, *(level or 0 for _, level in readings))
+                (x, y), stage_level = readings[0]
+                log.debug(f"纽本等级校验：{readings}，最低允许 {highest_seen}")
+                if stage_level == highest_seen:
+                    if previous and previous[2] == stage_level and abs(previous[0] - x) <= 8 and abs(previous[1] - y) <= 8:
+                        break
+                    previous = (x, y, stage_level)
+                else:
+                    previous = None
+            else:
+                previous = None
+            sleep(0.25)
+        else:
+            raise cannotOperateGameError(f"未连续确认最高纽本等级（至少 Lv{highest_seen}），拒绝降级")
+
+        width, height = auto.screenshot.size
+        log.debug(f"纽本已核实最高关卡 Lv{stage_level}，第 {attempt + 1}/3 次尝试")
         # The cost icon anchors the row; Enter is centered above it.
         auto.mouse_click(x + round(width * 0.008), y - round(height * 0.05))
+        clicked_level = stage_level
         sleep(0.3)
         auto.mouse_to_blank()
-        for _ in range(4):
-            if auto.find_element("teams/identify_assets.png", model="clam", take_screenshot=True):
+        for _ in range(6):
+            if auto.take_screenshot() is not None and auto.find_element("teams/identify_assets.png", model="clam"):
                 return stage_level
-        if not _thread_stage_entries():
-            raise cannotOperateGameError("纽本点击后未验证编队界面")
-    raise cannotOperateGameError("纽本关卡入口未能进入编队")
+            sleep(0.4)
+    raise cannotOperateGameError("最高等级纽本入口未能进入编队，拒绝降级")
 
 
 def thread_luxcavation(combat_count: int = 1):
@@ -190,7 +220,7 @@ def thread_luxcavation(combat_count: int = 1):
         if auto.take_screenshot() is None:
             continue
         if auto.find_element("teams/identify_assets.png", model="clam"):
-            return None
+            raise cannotOperateGameError("纽本编队界面没有已核实的关卡等级")
         if auto.find_element("luxcavation/thread_enter_up80_assets.png", model="clam"):
             if enter_attempts >= 3:
                 raise cannotOperateGameError("纽本未能确认 Enter 或关卡列表，已停止重试")

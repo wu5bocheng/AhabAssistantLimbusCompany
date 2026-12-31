@@ -61,3 +61,24 @@ def test_daily_exchange_failure_does_not_enter_battle_from_unknown_page(monkeypa
     monkeypatch.setattr(workflow, "make_enkephalin_module", Mock(return_value=False))
     with pytest.raises(cannotOperateGameError):
         workflow._prepare_daily_lux_home()
+
+
+@pytest.mark.parametrize("level", [None, 40, 50, 59])
+def test_thread_low_or_unknown_level_never_reserves_or_starts(monkeypatch, level):
+    ledger = Mock()
+    monkeypatch.setattr(workflow, "cfg", SimpleNamespace(
+        lux_follow_mirror_team=False, targeted_teaming_thread=False, daily_teams=1,
+    ))
+    monkeypatch.setattr(workflow, "thread_luxcavation", Mock(return_value=level))
+    select_team = Mock()
+    start = Mock()
+    monkeypatch.setattr(workflow, "select_battle_team", select_team)
+    monkeypatch.setattr(workflow, "battle", SimpleNamespace(to_lux_battle=start))
+    monkeypatch.setattr(workflow, "preserve_result", lambda kind, outcome, reason: LuxResult(outcome, reason))
+
+    result = workflow.run_lux_once("thread", 1, 3, ledger=ledger)
+    assert result.outcome is LuxOutcome.UNKNOWN
+    assert "拒绝出战" in result.reason
+    select_team.assert_not_called()
+    start.assert_not_called()
+    ledger.reserve.assert_not_called()
