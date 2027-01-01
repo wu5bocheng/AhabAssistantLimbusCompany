@@ -96,7 +96,7 @@ class NavigationTests(unittest.TestCase):
             "MIN_THREAD_LEVEL": MIN_THREAD_LEVEL,
         }
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), ns)
-        ns["_thread_ocr_entries"] = ocr_entries or (lambda: [])
+        ns["_thread_ocr_entries"] = ocr_entries or list
         if levels is not None:
             ns["_selected_level"] = lambda kind, pos: levels(kind, pos) if callable(levels) else levels[kind, pos]
         return ns[name]()
