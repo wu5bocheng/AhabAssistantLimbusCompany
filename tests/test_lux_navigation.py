@@ -88,7 +88,7 @@ class DefaultPageAuto:
 
 
 class NavigationTests(unittest.TestCase):
-    def run_navigation(self, auto, name, levels=None):
+    def run_navigation(self, auto, name, levels=None, ocr_entries=None):
         nodes = [node for node in TREE.body if isinstance(node, ast.FunctionDef)]
         ns = {
             "auto": auto, "sleep": lambda _: None, "cannotOperateGameError": RuntimeError,
@@ -96,6 +96,7 @@ class NavigationTests(unittest.TestCase):
             "MIN_THREAD_LEVEL": MIN_THREAD_LEVEL,
         }
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), ns)
+        ns["_thread_ocr_entries"] = ocr_entries or list
         if levels is not None:
             ns["_selected_level"] = lambda kind, pos: levels(kind, pos) if callable(levels) else levels[kind, pos]
         return ns[name]()
@@ -135,6 +136,44 @@ class NavigationTests(unittest.TestCase):
             self.run_navigation(auto, "thread_luxcavation", levels)
         self.assertEqual(auto.clicks, [(462, 491)])
 
+    def test_thread_ocr_recovers_missing_highest_cost_icon(self):
+        auto = DefaultPageAuto("thread", missing_highest=True)
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (808, 524)): 60}
+        self.assertEqual(self.run_navigation(auto, "thread_luxcavation", levels, lambda: [(808, 524)]), 60)
+        self.assertEqual(auto.clicks, [(462, 491), (818, 488)])
+
+    def test_thread_ocr_pairs_enter_only_with_same_row(self):
+        node = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == "_thread_ocr_entries")
+        def box(x, y):
+            # Local coordinates after the 2x crop of a 1280x720 frame.
+            x, y = 2 * (x - 410), 2 * (y - 230)
+            return [(x-8,y-8),(x+8,y-8),(x+8,y+8),(x-8,y+8)]
+        result = SimpleNamespace(
+            txts=["Difficulty Lv40", "Enter", "Difficulty Lv50", "Enter", "Difficulty Lv6O", "Enter", "Enter"],
+            boxes=[box(x,y) for x,y in [(565,261),(818,261),(565,364),(818,364),(565,466),(818,466),(818,530)]],
+            scores=[.99]*7,
+        )
+        crop = SimpleNamespace(width=465, height=300, resize=lambda _: None)
+        auto = SimpleNamespace(screenshot=SimpleNamespace(size=(1280,720), crop=lambda _: crop))
+        from module.lux_run import read_lux_level
+        ns = {"auto":auto, "ocr":SimpleNamespace(run=lambda _: result), "read_lux_level":read_lux_level,
+              "log":SimpleNamespace(debug=lambda *a, **kw: None)}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), ns)
+        self.assertEqual(ns["_thread_ocr_entries"](), [(808,297),(808,400),(808,502)])
+
+    def test_thread_highest_disappears_after_failed_click(self):
+        class LostHighestAuto(DefaultPageAuto):
+            def mouse_click(self, x, y):
+                super().mouse_click(x, y)
+                if self.screen == "thread levels" and len(self.clicks) == 2:
+                    self.missing_highest = True
+
+        auto = LostHighestAuto("thread", stage_click_works=False)
+        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): 60}
+        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
+            self.run_navigation(auto, "thread_luxcavation", levels)
+        self.assertEqual(auto.clicks, [(462, 491), (817, 488)])
+
     def test_thread_failed_highest_click_retries_only_highest(self):
         auto = DefaultPageAuto("thread", stage_click_works=False)
         levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): 60}
@@ -164,15 +203,3 @@ class NavigationTests(unittest.TestCase):
             self.run_navigation(auto, "thread_luxcavation", levels)
         self.assertEqual(auto.clicks, [(462, 491)])
 
-    def test_thread_highest_disappears_after_failed_click(self):
-        class LostHighestAuto(DefaultPageAuto):
-            def mouse_click(self, x, y):
-                super().mouse_click(x, y)
-                if self.screen == "thread levels" and len(self.clicks) == 2:
-                    self.missing_highest = True
-
-        auto = LostHighestAuto("thread", stage_click_works=False)
-        levels = {("thread", (807, 319)): 40, ("thread", (807, 422)): 50, ("thread", (807, 524)): 60}
-        with self.assertRaisesRegex(RuntimeError, "拒绝降级"):
-            self.run_navigation(auto, "thread_luxcavation", levels)
-        self.assertEqual(auto.clicks, [(462, 491), (817, 488)])

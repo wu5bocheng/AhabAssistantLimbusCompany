@@ -143,6 +143,38 @@ def EXP_luxcavation(combat_count: int = 1):
         raise cannotOperateGameError("经验本导航重试超限，取消本次任务")
 
 
+def _thread_ocr_entries():
+    """Locate difficulty/Enter pairs independently of the reward icon artwork."""
+    w, h = auto.screenshot.size
+    x0, y0, x1, y1 = (round(w * 0.32), round(h * 0.32), round(w * 0.684), round(h * 0.736))
+    try:
+        crop = auto.screenshot.crop((x0, y0, x1, y1))
+        result = ocr.run(crop.resize((crop.width * 2, crop.height * 2)))
+        if result.boxes is None or result.scores is None:
+            return []
+        difficulties, buttons = [], []
+        for txt, box, score in zip(result.txts or [], result.boxes, result.scores):
+            if score < 0.85:
+                continue
+            x = x0 + sum(float(p[0]) for p in box) / (2 * len(box))
+            y = y0 + sum(float(p[1]) for p in box) / (2 * len(box))
+            if x < w * 0.55 and read_lux_level([txt]) is not None:
+                difficulties.append(y)
+            elif x > w * 0.59 and txt.strip().casefold() in ("enter", "进入", "進入"):
+                buttons.append((x, y))
+        # Use only an unambiguous button on the same row. Express its center
+        # in the existing cost-anchor coordinate system so level verification
+        # and the click use precisely the same row in both detection methods.
+        return [
+            (round(x - w * 0.008), round(y + h * 0.05))
+            for x, y in buttons
+            if sum(abs(y - level_y) <= h * 0.025 for level_y in difficulties) == 1
+        ]
+    except Exception:
+        log.debug("纽本关卡文字识别失败", exc_info=True)
+        return []
+
+
 def _thread_stage_entries():
     width, height = auto.screenshot.size
     area = (width // 2, int(0.15 * height), int(0.94 * width), int(0.85 * height))
@@ -150,7 +182,13 @@ def _thread_stage_entries():
         "luxcavation/thread_consume.png", threshold=0.87,
         find_type="image_with_multiple_targets", my_crop=area, min_dist=30,
     )
-    return sorted(entries or [], key=lambda point: point[1], reverse=True)
+    entries = list(entries or [])
+    # Prefer the actual Enter label where OCR confirms it. A new boss/reward
+    # can have a different cost icon; never silently omit that row.
+    for point in _thread_ocr_entries():
+        entries = [old for old in entries if abs(old[1] - point[1]) > height * 0.025]
+        entries.append(point)
+    return sorted(entries, key=lambda point: point[1], reverse=True)
 
 
 def _thread_stage_list_open():
@@ -289,3 +327,4 @@ def thread_luxcavation(combat_count: int = 1):
         if loop_count < 0:
             raise cannotOperateGameError("无法进入纽本，取消本次任务")
     raise cannotOperateGameError("纽本导航重试超限，取消本次任务")
+
