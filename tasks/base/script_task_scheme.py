@@ -29,7 +29,10 @@ from tasks.battle import battle
 from tasks.daily.get_prize import get_mail_prize, get_pass_prize
 from tasks.daily.lux_workflow import LUX_LABELS, Daily_task_wrapper, daily_lux_ledger, run_lux_only
 from tasks.mirror.mirror import Mirror
-from tasks.mirror.weekly_policy import complete_auto_hard_mirror, prepare_auto_hard_mirror
+from tasks.mirror.weekly_bonus import week_key
+from tasks.mirror.weekly_policy import (
+    complete_auto_hard_mirror, inspect_weekly_lobby, prepare_auto_hard_mirror, select_live_hard_mirror,
+)
 from utils.path_manager import path_manager
 
 DAILY_LUX_BUDGET_V1 = True
@@ -212,12 +215,13 @@ def mirror_budget(limit: int | None = None) -> int:
     return min(mir_times, limit) if limit is not None else mir_times
 
 
-def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
+def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None, weekly_only: bool = False):
     active_hooks = hooks or get_task_hooks()
-    mir_times = mirror_budget(limit)
+    mir_times = 1 if weekly_only else mirror_budget(limit)
     if cfg.save_rewards and cfg.hard_mirror:
         log.info("启用了保存困牢奖励，将只执行一次困牢，并且不结算")
     finish_times = 0
+    weekly_start = week_key()
     log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
     if active_hooks.on_mirror_progress is not None:
         active_hooks.on_mirror_progress(0, mir_times)
@@ -225,7 +229,18 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
     # 开始执行镜牢任务
     while mir_times > 0:
         # Switch before choosing a difficulty-compatible team.
-        prepare_auto_hard_mirror(cfg)
+        if weekly_only or (cfg.auto_hard_mirror and cfg.weekly_bonus_live):
+            lobby = inspect_weekly_lobby()
+            if weekly_only and lobby.remaining == 0:
+                cfg.set_value("weekly_daily_done", week_key())
+                cfg.save(instant=True)
+                log.info("本周周加成已经领完，跳过日常困牢")
+                break
+            if not select_live_hard_mirror(cfg, lobby, weekly_only=weekly_only):
+                log.warning("已有未确认困难难度的镜牢，保留存档，跳过本次日常困牢")
+                break
+        else:
+            prepare_auto_hard_mirror(cfg)
         # 检测配置的队伍能否顺利执行
         useful = False
         hard = bool(cfg.hard_mirror)
@@ -242,9 +257,13 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
                 useful = True
                 break
         if useful is False:
+            if weekly_only:
+                raise cannotOperateGameError("没有适用于日常困牢的队伍")
             break
 
         if not cfg.teams_active_queue:
+            if weekly_only:
+                raise cannotOperateGameError("日常困牢队列为空")
             break
 
         team_num = cfg.teams_active_queue[0]
@@ -263,7 +282,17 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
             finish_times += 1
             # Commit the completed round before menu navigation, resource
             # refresh or GUI callbacks can fail.
-            complete_auto_hard_mirror(cfg)
+            if weekly_only:
+                # A script return alone is not proof of the actual reward.
+                back_init_menu(allow_restart=False)
+                after = inspect_weekly_lobby()
+                if after.remaining >= lobby.remaining:
+                    raise cannotOperateGameError("日常困牢结算后周加成未减少，不记录已完成")
+                cfg.set_value("weekly_daily_done", weekly_start)
+                cfg.save(instant=True)
+                log.info(f"本周日常困牢已完成，周加成 {lobby.remaining}/3 -> {after.remaining}/3")
+            elif not (cfg.weekly_bonus_live and cfg.auto_hard_mirror):
+                complete_auto_hard_mirror(cfg)
             log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
             cfg.rotate_team_queue()
 
@@ -277,6 +306,8 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None):
                 make_enkephalin_module()
             if limit is None and finish_times == 1 and cfg.re_claim_rewards:  # 完成第一次镜牢后重新领取奖励
                 to_get_reward()
+        elif weekly_only:
+            raise cannotOperateGameError("本次周常困牢未完成，保留现场等待恢复")
 
     if active_hooks.on_mirror_finished is not None:
         active_hooks.on_mirror_finished()
@@ -344,6 +375,10 @@ def script_task(
         if cfg.buy_enkephalin:
             task_list.append(Buy_enkephalin)
 
+        # A weekly daily round is separate from the manual multi-round budget.
+        if cfg.daily_task and cfg.weekly_daily_hard and not cfg.mirror and cfg.weekly_daily_done != week_key():
+            task_list.append(lambda: Mirror_task(hooks=active_hooks, limit=1, weekly_only=True))
+
         # 执行镜牢任务
         if cfg.mirror:
             task_list.append(lambda: Mirror_task(hooks=active_hooks, limit=mirror_limit))
@@ -390,4 +425,3 @@ def script_task(
     if should_exit_aalc:
         return 0
     return None
-

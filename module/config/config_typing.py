@@ -263,6 +263,15 @@ class ConfigModel(BaseModel):
     auto_hard_mirror_once: bool
     """每周首次困难镜牢领取全部周加成"""
 
+    weekly_bonus_live: bool
+    """按游戏大厅实际周加成选择难度"""
+
+    weekly_daily_hard: bool
+    """日常每周至多自动完成一次困牢"""
+
+    weekly_daily_done: str
+    """已完成日常困牢的周四日期（KST）"""
+
     last_auto_change: float
     """上次自动切换困难镜牢的时间戳"""
 
