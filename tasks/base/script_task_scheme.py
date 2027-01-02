@@ -222,6 +222,7 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None, wee
         log.info("启用了保存困牢奖励，将只执行一次困牢，并且不结算")
     finish_times = 0
     weekly_start = week_key()
+    after_clear = False
     log.info(f"AALC_MIRROR_BUDGET_V1 {finish_times} {mir_times}")
     if active_hooks.on_mirror_progress is not None:
         active_hooks.on_mirror_progress(0, mir_times)
@@ -236,7 +237,7 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None, wee
                 cfg.save(instant=True)
                 log.info("本周周加成已经领完，跳过日常困牢")
                 break
-            if not select_live_hard_mirror(cfg, lobby, weekly_only=weekly_only):
+            if not select_live_hard_mirror(cfg, lobby, weekly_only=weekly_only, after_clear=after_clear):
                 log.warning("已有未确认困难难度的镜牢，保留存档，跳过本次日常困牢")
                 break
         else:
@@ -277,6 +278,7 @@ def Mirror_task(hooks: TaskHooks | None = None, *, limit: int | None = None, wee
                 continue
         # 执行一次镜牢任务，根据执行结果进行处理
         mirror_result = onetime_mir_process(team_setting, team_num)
+        after_clear = bool(mirror_result)
         if mirror_result:
             mir_times -= 1
             finish_times += 1

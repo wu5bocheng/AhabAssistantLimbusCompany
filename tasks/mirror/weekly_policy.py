@@ -57,11 +57,11 @@ def inspect_weekly_lobby():
         frame = auto.take_screenshot()
         if frame is None:
             continue
-        if (auto.find_element("mirror/road_to_mir/enter_assets.png", model="normal")
-                or auto.find_element("mirror/road_to_mir/resume_assets.png", model="normal")):
+        resumed = bool(auto.find_element("mirror/road_to_mir/resume_assets.png", model="normal"))
+        if resumed or auto.find_element("mirror/road_to_mir/enter_assets.png", model="normal"):
             result = ocr.run(frame)
             words = list(zip(result.txts or (), result.boxes if result.boxes is not None else ()))
-            lobby = read_weekly_lobby(frame, words)
+            lobby = read_weekly_lobby(frame, words, resume_visible=resumed)
             if lobby is not None and lobby == previous:
                 log.info(f"AALC_WEEKLY_BONUS_V1 remaining={lobby.remaining} active={lobby.active} hard={lobby.hard}")
                 return lobby
@@ -82,16 +82,15 @@ def inspect_weekly_lobby():
     raise cannotOperateGameError("无法确认镜牢大厅周加成三格状态，保留现场；不盲选普牢或困牢")
 
 
-def select_live_hard_mirror(cfg, lobby, *, weekly_only=False):
+def select_live_hard_mirror(cfg, lobby, *, weekly_only=False, after_clear=False):
     """Existing runs keep their difficulty; new runs follow the live bonus."""
-    if weekly_only and (lobby.remaining == 0 or (lobby.active and lobby.hard is not True)):
+    from tasks.mirror.weekly_bonus import choose_live_difficulty
+
+    hard = choose_live_difficulty(
+        lobby, cfg.hard_mirror, weekly_only=weekly_only, after_clear=after_clear,
+    )
+    if hard is None:
         return False
-    if lobby.active:
-        # When a saved run's tag is not readable, do not switch the stored
-        # difficulty. Weekly-only mode above never adopts an unverified run.
-        hard = bool(cfg.hard_mirror) if lobby.hard is None else lobby.hard
-    else:
-        hard = lobby.remaining > 0
     cfg.set_value("hard_mirror", hard)
     cfg.set_value("hard_mirror_chance", int(lobby.remaining > 0))
     cfg.save(instant=True)
