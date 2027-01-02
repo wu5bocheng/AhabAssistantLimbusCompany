@@ -11,6 +11,7 @@ class WeeklyLobby:
     remaining: int
     active: bool
     hard: bool | None
+    resume_visible: bool = False
 
 
 def week_key(now=None):
@@ -20,7 +21,7 @@ def week_key(now=None):
     return (shifted.date() - timedelta(days=(shifted.weekday() - 3) % 7)).isoformat()
 
 
-def read_weekly_lobby(image, words):
+def read_weekly_lobby(image, words, *, resume_visible=False):
     """OCR anchors the lobby, then the three bar interiors are sampled.
 
     Coordinates are calibrated from the 1280x720 English game lobby. A missing
@@ -68,7 +69,26 @@ def read_weekly_lobby(image, words):
         else:
             return None
     status = " ".join(status)
-    active = bool(re.search(r"explor|\bF\s*\d+\b|\[\s*(?:HARD|NORMAL)\s*\]", status, re.I))
     hard = (True if re.search(r"\[\s*HARD\s*\]", status, re.I)
             else False if re.search(r"\[\s*NORMAL\s*\]", status, re.I) else None)
-    return WeeklyLobby(sum(cells), active, hard)
+    # "Exploring:" is a static label, including in an idle lobby. A floor,
+    # explicit difficulty tag or Resume control is positive evidence of a
+    # saved run. Do not carry the previous hard flag into a new dungeon just
+    # because the static label remains after claiming all three bonuses.
+    active = bool(resume_visible or hard is not None or re.search(
+        r"\bF\s*\d+\b|\bfloor\s*\d+\b", status, re.I))
+    return WeeklyLobby(sum(cells), active, hard, bool(resume_visible))
+
+
+def choose_live_difficulty(lobby, previous_hard, *, weekly_only=False, after_clear=False):
+    """None means skip; True hard; False normal. A verified clear starts a new run."""
+    if weekly_only and lobby.remaining == 0:
+        return None
+    # After a successful round, an unlabelled stale Exploring field cannot
+    # override the live remaining bonus. An explicit resumed difficulty still
+    # takes priority over a new-round selection.
+    if lobby.active and not (after_clear and lobby.hard is None and not lobby.resume_visible):
+        if weekly_only and lobby.hard is not True:
+            return None
+        return bool(previous_hard) if lobby.hard is None else lobby.hard
+    return lobby.remaining > 0
